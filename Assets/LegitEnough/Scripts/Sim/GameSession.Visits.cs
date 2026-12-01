@@ -123,9 +123,14 @@ namespace LegitEnough.Sim
             v.PatienceMax = v.Patience = patience;
             if (a.Kind == ArrivalKind.Referral) v.Request = new JobRequest { CustomerId = customer.Id };
 
+            bool countsAsCustomer = true;
+            CampaignStartVisit(v, a, ref countsAsCustomer); // CAMPAIGN hook
             Visits.Add(v);
-            Clients.NoteVisit(customer.Id, Day);
-            if (a.Kind != ArrivalKind.Pickup) _customersToday++;
+            if (countsAsCustomer)
+            {
+                Clients.NoteVisit(customer.Id, Day);
+                if (a.Kind != ArrivalKind.Pickup) _customersToday++;
+            }
             if (a.Kind == ArrivalKind.Referral)
             {
                 var referrer = Clients.Get(a.ReferredBy);
@@ -140,6 +145,8 @@ namespace LegitEnough.Sim
 
         CustomerProfile PickWalkIn()
         {
+            var forced = TakeForcedCustomer(); // tests only
+            if (forced != null) return forced;
             // Occasionally a satisfied former client comes back for more.
             if (Rng.Chance(0.12f))
             {
@@ -338,7 +345,7 @@ namespace LegitEnough.Sim
                 VisitPhase.AwaitingHandover => 0.9f,
                 _ => 0f,
             };
-            if (v.Order != null && v.Order.IsOpen && Clock.Now > v.Order.Deadline) rate *= 2f;
+            if (v.Order != null && v.Order.IsOpen && Clock.Now > v.Order.Deadline && (IsDemo || !PickupReadyInTime(v))) rate *= 2f;
             if (v == ActivePhotoVisit && ActivePhoto != null) v.Patience -= ActivePhoto.Subject.CollectPatienceCost();
             v.Patience -= rate * dt;
 
@@ -354,6 +361,9 @@ namespace LegitEnough.Sim
                 }
                 else
                 {
+                    bool handled = false;
+                    CampaignPatienceOut(v, ref handled); // CAMPAIGN hook
+                    if (handled) return;
                     LeaveAngry(v);
                     return;
                 }
@@ -442,9 +452,17 @@ namespace LegitEnough.Sim
         {
             var p = v.Customer;
             var beat = v.Beat;
+            CampaignPrepareBeat(v, ref beat); // CAMPAIGN hook
+            bool talked = false;
+            CampaignBeginTalk(v, beat, ref talked); // CAMPAIGN hook
+            if (talked) return;
             var req = v.Request ?? new JobRequest();
             req.CustomerId = p.Id;
             int rep = (int)Standing.Reputation;
+            // Visas: every visa decision comes from the visit's own stream (no main-Rng cost).
+            Rng visaRng = null;
+            bool visa = false;
+            FinishedDocument ourPassport = null;
 
             if (beat != null)
             {
@@ -459,10 +477,29 @@ namespace LegitEnough.Sim
             {
                 var country = PickRequestedCountry();
                 req.CountryId = country.Id;
+                if (_forceNextCountry != null)
+                {
+                    ApplyForcedCountry(req); // tests only
+                    country = Country(req.CountryId);
+                }
                 req.Urgent = Day >= 3 && Standing.Reputation >= 40f && Rng.Chance(0.12f);
                 req.WaitsInShop = req.Urgent || Day <= 2 || Rng.Chance(0.55f);
-                req.Offer = Pricing.ComputeOffer(country.Spec, p, req.Urgent, rep, Standing.Heat, country.Risk(Day), Rng);
-                req.Offer = Pricing.RoundTo((int)(req.Offer * country.Demand(Day)), 25);
+                visaRng = VisaRngFor(v);
+                visa = DecideVisa(v, req, visaRng, out ourPassport);
+                if (visa)
+                {
+                    // Same draws as a passport (one offer roll), from the visa's base price.
+                    country = Country(req.CountryId);
+                    req.DocType = DocType.Visa;
+                    float vd = country.VisaDemand(Day);
+                    int basePrice = (int)Math.Round(country.Spec.Visa.BasePrice * vd);
+                    req.Offer = Pricing.ComputeOffer(basePrice, p, req.Urgent, rep, Standing.Heat, country.Risk(Day), Rng);
+                }
+                else
+                {
+                    req.Offer = Pricing.ComputeOffer(country.Spec, p, req.Urgent, rep, Standing.Heat, country.Risk(Day), Rng);
+                }
+                if (!visa) req.Offer = Pricing.RoundTo((int)(req.Offer * country.Demand(Day)), 25);
                 req.Reservation = Pricing.ComputeReservation(req.Offer, p, rep);
                 req.DestinationCity = NamePools.DestinationCity(country.Id, Rng);
             }
@@ -475,6 +512,13 @@ namespace LegitEnough.Sim
             else
             {
                 req.Deadline = DeadlineFor(req);
+            }
+            if (visa && !FillVisaRequest(v, req, visaRng, ourPassport))
+            {
+                // No valid passport to put it in (never expected): a plain passport job at the same price.
+                visa = false;
+                ourPassport = null;
+                req.DocType = DocType.Passport;
             }
             v.Request = req;
             v.Negotiation = new Negotiation(p, req.Offer, req.Reservation);
@@ -494,12 +538,15 @@ namespace LegitEnough.Sim
             else
             {
                 bool returning = Clients.TryGetRecord(p.Id, out var rec) && rec.Jobs > 0;
-                if (returning) v.Say(rec.Status == ClientStatus.Success ? "Me again. Your last one worked." : "Me again.");
+                if (returning && ourPassport != null) v.Say(Lines.VisaReturning(p, spec));
+                else if (returning) v.Say(rec.Status == ClientStatus.Success ? "Me again. Your last one worked." : "Me again.");
                 else if (v.Kind != ArrivalKind.Referral) v.Say(Lines.Greeting(p, Rng));
                 v.Say(Lines.Request(p, req, spec, Rng));
+                if (visa && ourPassport == null) v.Say(Lines.VisaRequestExtra(p, visaRng));
                 if (Rng.Chance(0.75f)) v.Say(Lines.Motivation(p, req, Rng));
                 v.Say(Lines.Offer(p, req.Offer, req.Urgent, Rng));
             }
+            CampaignRequestBuilt(v, req); // CAMPAIGN hook
             Then(v, () => ShowNegotiation(v));
         }
 
@@ -544,6 +591,13 @@ namespace LegitEnough.Sim
                 ShowChoices(v, new Choice(ChoiceIds.Decline, Lines.Player.DontDo(c.Spec.Name)));
                 return;
             }
+            if (v.Request.DocType == DocType.Visa && !VisaLicensed)
+            {
+                // Buying the license while they wait re-offers the job (BuyVisaLicense).
+                Emit(SimEventType.Toast, v.Id, text: "Visas need the VISA LICENSE (computer, SHOP).");
+                ShowChoices(v, new Choice(ChoiceIds.Decline, Lines.Player.NoVisas));
+                return;
+            }
             if (TutorialActive && v.Beat?.BeatId == StoryCast.SamirBeatId)
             {
                 // The guided first job can't go wrong at the counter: take it, or ask once.
@@ -585,6 +639,9 @@ namespace LegitEnough.Sim
             var choice = v.Choices.Find(c => c.Id == choiceId);
             if (choice == null || !choice.Enabled) return;
             v.Choices.Clear();
+            bool handled = false;
+            CampaignChoose(v, choiceId, ref handled); // CAMPAIGN hook
+            if (handled) return;
             var p = v.Customer;
             var n = v.Negotiation;
 
@@ -618,12 +675,14 @@ namespace LegitEnough.Sim
                         default:
                             v.Say(Lines.WalkedOut(p, Rng));
                             Standing.AddReputation(-1f);
+                            CampaignWalkedOut(v); // CAMPAIGN hook
                             LeaveAfterLines(v);
                             break;
                     }
                     break;
                 }
                 case ChoiceIds.Decline:
+                    CampaignDeclined(v); // CAMPAIGN hook
                     n?.Decline();
                     v.Say(v.Beat?.DeclineReply ?? Lines.Declined(p, Rng));
                     LeaveAfterLines(v);
@@ -714,12 +773,18 @@ namespace LegitEnough.Sim
 
         void AcceptJob(Visit v, int price)
         {
+            bool handled = false;
+            CampaignAccept(v, price, ref handled); // CAMPAIGN hook
+            if (handled) return;
             var order = Orders.Create(v.Request, price, Clock.Now);
             v.Order = order;
             _jobsAcceptedToday++;
             var country = Country(order.CountryId);
-            Standing.AddHeat(Balance.HeatPerJobBase + Balance.HeatPerJobRiskScale * (country.Risk(Day) * 0.5f + v.Customer.Stats.Risk * 0.5f));
-            Clients.RecordFor(v.Customer.Id, Day).Log.Add($"Day {Day}: {country.Spec.Name} passport, {Labels.Money(price)}");
+            float heat = Balance.HeatPerJobBase + Balance.HeatPerJobRiskScale * (country.Risk(Day) * 0.5f + v.Customer.Stats.Risk * 0.5f);
+            // A visa draws half the heat: their own passport does most of the talking.
+            if (order.DocType == DocType.Visa) heat *= Balance.VisaHeatFactor;
+            Standing.AddHeat(heat);
+            Clients.RecordFor(v.Customer.Id, Day).Log.Add($"Day {Day}: {country.Spec.Name} {(order.DocType == DocType.Visa ? "visa" : "passport")}, {Labels.Money(price)}");
             Emit(SimEventType.OrderCreated, v.Id, order.Id, price);
 
             v.Say(Lines.Handover(v.Customer, Rng));
@@ -786,6 +851,7 @@ namespace LegitEnough.Sim
             Director.RemoveFor(o.Id);
             Clients.RecordFor(o.CustomerId, Day).Log.Add($"Day {Day}: order #{o.Id} cancelled ({reason})");
             Emit(SimEventType.OrderCancelled, orderId: o.Id, text: reason);
+            CampaignOrderCancelled(o); // CAMPAIGN hook
         }
     }
 }

@@ -17,6 +17,11 @@ namespace LegitEnough.Sim
         // ---------- Money ----------
         public const int StartingCash = 200;
         public const int DailyRent = 110;
+        /// <summary>
+        /// Full game: the rent (and what the landlord "hears") goes up with each reputation tier,
+        /// 0 at Unknown up to 5x at Legendary. The money sink for a shop that's doing well.
+        /// </summary>
+        public const int RentPerRepTier = 275;
         public const int DailyUtilities = 25;
         public const int BlankBookletCost = 30;
         public const int PrintCost = 8;
@@ -66,13 +71,48 @@ namespace LegitEnough.Sim
         public const float OutcomeMidpoint = 62f;
         public const float OutcomeSpread = 7f;
         public const float UnknownOutcomeChance = 0.08f;
+        /// <summary>Story customers (Samir, Youssef) get through on a passport at least this good.</summary>
+        public const float StoryPassQuality = 60f;
 
         // ---------- Reputation / heat ----------
         public const int ReputationMax = 1000;
+        /// <summary>A caught client costs FailureRepBase + price / FailureRepPriceDivisor, at most FailureRepCap.</summary>
+        public const float FailureRepBase = 15f;
+        public const float FailureRepPriceDivisor = 50f;
+        public const float FailureRepCap = 35f;
         public const float HeatDailyDecay = 4f;
-        public const float HeatQuietDayBonusDecay = 6f;
+        /// <summary>Extra cooling on a day with no new jobs taken.</summary>
+        public const float HeatQuietDayBonusDecay = 10f;
         public const float HeatPerJobBase = 1f;
         public const float HeatPerJobRiskScale = 6f;
-        public const float HeatOnFailure = 10f;
+        public const float HeatOnFailure = 7f;
+
+        // ---------- Visas (full game; see Tools/Release/specs/spec_visas.md) ----------
+        // Wave-2 tuning (8 seeds x 90 days, audit/balance/charts_wave2): share 0.30 -> 0.45 and heat 0.5 -> 0.4
+        // give the mid bot about +0.3 jobs/day with day-90 cash within +30% of the wave-1 economy.
+        public const int VisaLicensePrice = 1200;
+        public const int VisaLicenseReputation = 100;
+        /// <summary>Share of eligible walk-ins who ask for a visa instead of a passport (x the country's visa demand).</summary>
+        public const float VisaRequestShare = 0.45f;
+        /// <summary>A returning client whose passport worked asks for a visa into it this often.</summary>
+        public const float VisaReturningShare = 0.5f;
+        /// <summary>Extra walk-ins a day once licensed: people who already have a passport.</summary>
+        public const float VisaExtraCustomersPerDay = 0.5f;
+        public const int VisaStickerCost = 12;
+        public const float AffixMinutes = 3f;
+        public const float VisaPrintTimeFactor = 0.6f;
+        public const float VisaHeatFactor = 0.4f;
+        public const float VisaFailureHeatFactor = 0.6f;
+        public const float VisaOwnPassportRisk = 0.7f;
+        public const float VisaOurPassportRisk = 1.0f;
+        public const float VisaHostExpiringChance = 0.12f;
+        public const float VisaBacklogMultiplier = 1.5f;
+
+        // ---------- Demo (frozen: the live demo keeps these until its own 1.0 update) ----------
+        public const float DemoFailureRepBase = 18f;
+        public const float DemoFailureRepPriceDivisor = 40f;
+        public const float DemoFailureRepCap = 45f;
+        public const float DemoHeatQuietDayBonusDecay = 6f;
+        public const float DemoHeatOnFailure = 10f;
     }
 }

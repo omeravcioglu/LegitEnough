@@ -62,6 +62,18 @@ namespace LegitEnough.Game
             _ => Color.gray,
         };
 
+        /// <summary>The pastel paper of a destination's visa sticker.</summary>
+        public static Color VisaTint(string countryId) => countryId switch
+        {
+            Countries.France => Ui.Hex("#dfe7f1"),
+            Countries.Germany => Ui.Hex("#e8e3d2"),
+            Countries.UnitedKingdom => Ui.Hex("#e6dcef"),
+            Countries.UnitedStates => Ui.Hex("#dcebe0"),
+            Countries.Japan => Ui.Hex("#f1e1e4"),
+            Countries.Emirates => Ui.Hex("#efe6d4"),
+            _ => Ui.Hex("#e8e4da"),
+        };
+
         public static Color Of(RiskLevel r) => r switch
         {
             RiskLevel.Low => Ui.Hex("#7fae5a"),

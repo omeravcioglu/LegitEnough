@@ -11,13 +11,15 @@ namespace LegitEnough.Game
     /// </summary>
     public sealed class HandbookView : Overlay
     {
-        /// <summary>The demo's extra tab: visas, a full-game feature.</summary>
+        /// <summary>The VISAS tab: the demo's full-game teaser, the full game's visa basics and license.</summary>
         public const string VisasTab = "VISAS";
 
         readonly VisualElement _left;
         readonly VisualElement _right;
         readonly VisualElement _tabs;
         string _selected;
+        /// <summary>A licensed country page shows its PASSPORT or its VISA rules.</summary>
+        bool _visaDoc;
 
         public HandbookView(GameRoot game, string countryId) : base(game, "le-overlay--dim")
         {
@@ -31,8 +33,9 @@ namespace LegitEnough.Game
             // The column hugs its tabs (its backing fills the gaps between them) and squeezes past 960px.
             _tabs = Ui.El("le-binder__tabs", Root).At(1570, 70, 340);
             _tabs.style.maxHeight = 960;
-            // The demo adds FULL GAME stamps and a VISAS tab: tighter tabs keep all twelve in the column.
-            _tabs.EnableInClassList("le-binder__tabs--demo", S.IsDemo);
+            // The demo adds FULL GAME stamps and a VISAS tab, the full game its own VISAS tab: tighter
+            // tabs keep all twelve in the column.
+            _tabs.EnableInClassList("le-binder__tabs--demo", S.IsDemo || VisasTabShown);
             _tabs.RegisterCallback<ClickEvent>(e => e.StopPropagation());
             Ui.Text("H / ESC to close", "le-binder__hint", Root).At(150, 1036, 600, 30).pickingMode = PickingMode.Ignore;
 
@@ -42,6 +45,9 @@ namespace LegitEnough.Game
                 // Open on the job at the counter if there is one.
                 var v = S.CounterVisit ?? S.StoolVisit;
                 _selected = v?.Request?.CountryId ?? v?.Order?.CountryId ?? "BASICS";
+                // A visa job opens on that country's VISA page.
+                var type = v?.Order != null ? v.Order.DocType : v?.Request != null ? v.Request.DocType : DocType.Passport;
+                _visaDoc = !S.IsDemo && S.VisaLicensed && type == DocType.Visa;
             }
             Rebuild();
         }
@@ -65,6 +71,7 @@ namespace LegitEnough.Game
                 AddTab(c.Id, c.Spec.Name.ToUpperInvariant(), c.Owned, state);
             }
             if (S.IsDemo) AddTab(VisasTab, "VISAS", false, null, "Visas are");
+            else if (VisasTabShown) AddTab(VisasTab, "VISAS", S.VisaLicensed, S.VisaLicensed ? null : "LICENSE " + Labels.Money(Balance.VisaLicensePrice));
 
             _left.Clear();
             _right.Clear();
@@ -74,6 +81,11 @@ namespace LegitEnough.Game
                     "Some trips need more than a passport. Different paper, different rules.",
                     "Visa work is in the full game, with all ten countries and the top-of-the-line kit.");
                 RenderFullGameList();
+                return;
+            }
+            if (!S.IsDemo && _selected == VisasTab && VisasTabShown)
+            {
+                RenderVisas();
                 return;
             }
             if (_selected == "BASICS" || S.Country(_selected) == null)
@@ -129,15 +141,28 @@ namespace LegitEnough.Game
             }
 
             var rules = S.HandbookRules(_selected);
-            RenderPage(_left, Handbook.Passport(rules));
-            var photo = Handbook.Photo(rules);
-            RenderPage(_right, photo);
-            _right.Add(CoverageDiagram(rules.Photo));
-            RenderPage(_right, Handbook.Notes(rules));
+            bool visaPages = !S.IsDemo && S.VisaLicensed && rules.Visa != null;
+            if (visaPages) DocToggle(_left);
+            if (visaPages && _visaDoc)
+            {
+                RenderPage(_left, Handbook.Visa(rules));
+                RenderPage(_right, Handbook.VisaPhoto(rules));
+                _right.Add(CoverageDiagram(rules.Visa.Photo));
+                RenderPage(_right, Handbook.VisaNotes(rules));
+            }
+            else
+            {
+                RenderPage(_left, Handbook.Passport(rules));
+                var photo = Handbook.Photo(rules);
+                RenderPage(_right, photo);
+                _right.Add(CoverageDiagram(rules.Photo));
+                RenderPage(_right, Handbook.Notes(rules));
+            }
             if (state2.HandbookOutdated)
             {
                 var sticky = Ui.El("le-sticky le-sticky--alert", _left);
-                Ui.Text($"OUTDATED! {state2.Spec.Name} changed its rules on day {state2.LastRuleChangeDay}. Click the COMPUTER, then SHOP: the update is {Labels.Money(Balance.HandbookUpdateCost)}.", "le-sticky__text", sticky);
+                string what = state2.LastRuleChangeVisa ? "visa rules" : "rules";
+                Ui.Text($"OUTDATED! {state2.Spec.Name} changed its {what} on day {state2.LastRuleChangeDay}. Click the COMPUTER, then SHOP: the update is {Labels.Money(Balance.HandbookUpdateCost)}.", "le-sticky__text", sticky);
             }
         }
 
@@ -155,6 +180,13 @@ namespace LegitEnough.Game
             tab.EnableInClassList("le-tab--fullgame", fullGame != null);
             if (fullGame != null)
                 tab.Add(id == VisasTab ? FullGameLocks.Padlock(3, "le-tab__lock") : FullGameLocks.Flag(id, 3, "le-tab__flag le-tab__flag--locked"));
+            else if (id == VisasTab)
+            {
+                // The full game's VISAS tab: a sticker with a peeling corner instead of a flag.
+                var icon = UiArt.Image(UiArt.Icon("visa"), 3, "le-tab__flag le-tab__visa");
+                icon.pickingMode = PickingMode.Ignore;
+                tab.Add(icon);
+            }
             else if (id != "BASICS")
             {
                 var flag = UiArt.Image(UiArt.Flag(id), 3, "le-tab__flag");
@@ -185,7 +217,85 @@ namespace LegitEnough.Game
             head.Add(FullGameLocks.Badge(3, "le-hb-lock__badge"));
             if (scribble != null) Ui.Text("– " + scribble, "le-hb__note", _left);
             Ui.Text(pitch, "le-hb-lock__pitch", _left);
-            Ui.Btn("WISHLIST ON STEAM", StoreLinks.OpenWishlist, "le-btn--primary le-hb-lock__wishlist", _left).name = "handbook-wishlist";
+            Ui.Btn(StoreLinks.Button, StoreLinks.OpenStore, "le-btn--primary le-hb-lock__wishlist", _left).name = "handbook-wishlist";
+        }
+
+        /// <summary>The full game's VISAS tab shows once visa askers start coming (reputation 100) or the license is owned.</summary>
+        bool VisasTabShown => !S.IsDemo && S.Rules.Visas && (S.VisaLicensed || S.Standing.Reputation >= Balance.VisaLicenseReputation);
+
+        /// <summary>PASSPORT / VISA at the top of a licensed country page that has visa work.</summary>
+        void DocToggle(VisualElement page)
+        {
+            var row = Ui.El("le-row le-hb-doc", page);
+            DocButton(row, "PASSPORT", false, "handbook-doc-passport");
+            DocButton(row, "VISA", true, "handbook-doc-visa");
+        }
+
+        void DocButton(VisualElement row, string label, bool visa, string name)
+        {
+            var b = Ui.Btn(label, () =>
+            {
+                if (_visaDoc == visa) return;
+                _visaDoc = visa;
+                Sfx.Play(SfxId.Paper, 0.5f, 1.3f);
+                Rebuild();
+            }, "le-hb-doc__btn", row);
+            b.name = name;
+            b.EnableInClassList("le-hb-doc__btn--on", _visaDoc == visa);
+            b.RegisterCallback<ClickEvent>(e => e.StopPropagation());
+        }
+
+        /// <summary>
+        /// The full game's VISAS tab. Before the license: what it is and where to get it, the visa countries
+        /// and the ones with no visa work. After: R.'s visa basics and the visa countries, owned ones marked.
+        /// </summary>
+        void RenderVisas()
+        {
+            var visaCountries = new List<CountryState>();
+            var noVisa = new List<string>();
+            foreach (var c in S.CountryList)
+            {
+                if (c.Spec.Visa != null) visaCountries.Add(c);
+                else noVisa.Add(c.Spec.Name);
+            }
+            if (!S.VisaLicensed)
+            {
+                Ui.Text("VISA LICENSE", "le-hb__title", _left);
+                var art = UiArt.Image(UiArt.VisaLicense(), 4, "le-hb-visa__license");
+                art.pickingMode = PickingMode.Ignore;
+                _left.Add(art);
+                var pitch = new HandbookPage();
+                pitch.Add("WHAT", "Visas for people who already have a passport. Their passport, our sticker.");
+                pitch.Add("PRICE", Labels.Money(Balance.VisaLicensePrice) + ", once.");
+                pitch.Add("NEEDS", $"Reputation {Balance.VisaLicenseReputation}.");
+                pitch.Add("WHERE", "The computer's SHOP, under LICENSES.");
+                pitch.Note("Less money than a passport. Less heat too. Worth it.");
+                RenderPage(_left, pitch);
+            }
+            else
+            {
+                RenderPage(_left, Handbook.VisaBasics());
+            }
+
+            var list = new HandbookPage { Title = "WHO ISSUES VISAS" };
+            RenderPage(_right, list);
+            var flags = Ui.El("le-hb-visa__list", _right);
+            foreach (var c in visaCountries)
+            {
+                var row = Ui.El("le-row le-hb-visa__row", flags);
+                var flag = UiArt.Image(UiArt.Flag(c.Id), 3, "le-hb-visa__flag");
+                flag.pickingMode = PickingMode.Ignore;
+                row.Add(flag);
+                Ui.Text(c.Spec.Name.ToUpperInvariant(), "le-hb__label le-hb-visa__name", row);
+                string state = !S.VisaLicensed ? "" : c.Owned ? "VISA PAGE IN ITS SECTION" : "BUY THE SECTION";
+                if (state.Length > 0) Ui.Text(state, "le-hb__value le-hb-visa__state" + (c.Owned ? " le-hb-visa__state--owned" : ""), row);
+            }
+            if (noVisa.Count > 0)
+            {
+                var none = new HandbookPage();
+                none.Add("NO VISA WORK", string.Join(", ", noVisa) + ".");
+                RenderPage(_right, none);
+            }
         }
 
         /// <summary>The right-hand page behind the VISAS tab: what the full game adds, from the game's own data.</summary>

@@ -42,7 +42,8 @@ namespace LegitEnough.SimTests
         {
             var session = s.BeginPhotoSession(v.Id);
             Assert.True(session != null, "photo session should start");
-            var rules = s.Country(v.Order.CountryId).Spec.Photo;
+            // The true rules for this order: the destination's visa photo for a visa (the passport photo otherwise).
+            var rules = s.PhotoRulesFor(v.Order);
             var subj = session.Subject;
 
             if (careful)
@@ -103,9 +104,14 @@ namespace LegitEnough.SimTests
             return shot;
         }
 
-        /// <summary>Fills a draft exactly right for its order.</summary>
+        /// <summary>Fills a draft exactly right for its order (a visa order gets a perfect visa).</summary>
         public static void FillPerfect(GameSession s, Order o, PhotoCapture photo)
         {
+            if (o.DocType == DocType.Visa)
+            {
+                FillPerfectVisa(s, o, photo);
+                return;
+            }
             var spec = s.Country(o.CountryId).Spec;
             var id = s.Customer(o.CustomerId).Identity;
             var d = o.Draft;
@@ -121,6 +127,37 @@ namespace LegitEnough.SimTests
             d.Set(DocField.DateOfIssue, Labels.FormatDate(issue, spec.Passport.DateFormat));
             d.Set(DocField.DateOfExpiry, Labels.FormatDate(issue.AddYears(spec.Passport.ValidityYears), spec.Passport.DateFormat));
             s.GenerateDocumentNumber(o.Id);
+        }
+
+        /// <summary>
+        /// Fills a visa draft exactly right: the destination's template, the class for the order's purpose,
+        /// the holder's details from their passport, the validity window. The number comes from GENERATE
+        /// (the same draws a passport's number makes).
+        /// </summary>
+        public static void FillPerfectVisa(GameSession s, Order o, PhotoCapture photo, CountrySpec rulesFrom = null)
+        {
+            var spec = rulesFrom ?? s.Country(o.CountryId).Spec;
+            var d = o.Draft;
+            d.CountryId = o.CountryId;
+            d.DocType = DocType.Visa;
+            d.Category = null;
+            d.Cover = null;
+            d.Pages = null;
+            d.PhotoId = photo?.Id;
+            if (spec.Visa == null) return;
+            foreach (var f in spec.Visa.AllFields())
+                if (f != DocField.DocumentNumber) d.Set(f, VisaEvaluator.Expected(f, o, spec));
+            s.GenerateDocumentNumber(o.Id);
+        }
+
+        /// <summary>
+        /// The bots' license policy (R19): buy the VISA LICENSE as soon as it's for sale and the cash covers
+        /// it plus a reserve (the sandbox keeps $300 back; a campaign bot passes this week's book due).
+        /// </summary>
+        public static bool BuyVisaLicenseWhenReady(GameSession s, int reserve = 300)
+        {
+            if (!s.VisaLicenseAvailable || s.Ledger.Cash < Balance.VisaLicensePrice + reserve) return false;
+            return s.BuyVisaLicense();
         }
 
         /// <summary>Prints, waits for the tray, binds. Returns the booklet.</summary>

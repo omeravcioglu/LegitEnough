@@ -87,7 +87,7 @@ namespace LegitEnough.Game
             _progressFill = Ui.El("le-ach__bar-fill", bar);
             _fullGame = Ui.El("le-row le-ach__fullgame", _detail);
             _fullGame.Add(UiArt.Image(DemoArt.FullGameBadge(), 3, "le-ach__fullgame-badge"));
-            Ui.Btn("WISHLIST ON STEAM", StoreLinks.OpenWishlist, "le-btn--primary", _fullGame).name = "ach-detail-wishlist";
+            Ui.Btn(StoreLinks.Button, StoreLinks.OpenStore, "le-btn--primary", _fullGame).name = "ach-detail-wishlist";
 
             Ui.El("le-ach__spacer", _detail);
             var foot = Ui.El("le-row le-ach__foot", _detail);
@@ -121,7 +121,8 @@ namespace LegitEnough.Game
             if ((unlocked || banked) && _svc != null && _svc.IsNew(d))
             {
                 c.Button.AddToClassList("le-ach__cell--new");
-                c.New = UiArt.Image(AchievementArt.NewTag(), 2, "le-ach__new");
+                // LARGER TEXT: the pixel NEW tag at 3x (at 2x its letters drop under 9px on a Deck).
+                c.New = UiArt.Image(AchievementArt.NewTag(), GameSettings.LargerText ? 3 : 2, "le-ach__new");
                 c.New.name = "ach-cell-" + d.Id + "-new";
                 c.Button.Add(c.New);
             }

@@ -38,7 +38,7 @@ namespace LegitEnough.Sim
     /// It reports every achievement in both editions; what the demo may unlock is the Book's call.
     /// Wired by three hooks in GameSession: the property, the event emitter and the end of Tick.
     /// </summary>
-    public sealed class AchievementTracker
+    public sealed partial class AchievementTracker
     {
         readonly GameSession _s;
         readonly List<AchievementSignal> _signals = new List<AchievementSignal>();
@@ -46,7 +46,7 @@ namespace LegitEnough.Sim
 
         // READ_THE_PAPER: last rules seen per country, and the latest change (day + issues it affects).
         readonly Dictionary<string, CountrySpec> _spec = new Dictionary<string, CountrySpec>();
-        readonly Dictionary<string, (int Day, Issue[] Issues)> _changed = new Dictionary<string, (int Day, Issue[] Issues)>();
+        readonly Dictionary<string, (int Day, Issue[] Issues, DocType Type)> _changed = new Dictionary<string, (int Day, Issue[] Issues, DocType Type)>();
 
         bool _wasJammed;
         /// <summary>JUST_IN_TIME: visit id -> the country whose section was bought while they waited.</summary>
@@ -76,6 +76,7 @@ namespace LegitEnough.Sim
             foreach (var c in s.CountryList) _spec[c.Id] = c.Spec;
             _wasJammed = s.Printer.Jammed;
             s.Achievements = this;
+            RestoreSaved();
         }
 
         public GameSession Session => _s;
@@ -185,7 +186,9 @@ namespace LegitEnough.Sim
             var o = _s.Orders.Get(e.OrderId);
             var v = _s.GetVisit(e.VisitId);
             Fire(AchievementCatalog.FirstJob);
-            Add(AchievementCatalog.StatJobsDone, 1);
+            // The published achievements say "passports": visas don't count toward JOBS_25/100, QUALITY_90 or FLAWLESS.
+            bool visa = o != null && o.DocType == DocType.Visa;
+            if (!visa) Add(AchievementCatalog.StatJobsDone, 1);
             if (o == null) return;
 
             var q = o.Quality;
@@ -197,8 +200,8 @@ namespace LegitEnough.Sim
             bool onTime = delivered || (v != null && v.Kind == ArrivalKind.Pickup && _boundInTime.Contains(o.Id));
             bool complaint = v != null && v.HasComplaint;
 
-            if (q != null && q.Final >= 90f) Fire(AchievementCatalog.Quality90);
-            if (q != null && q.Findings.Count == 0) Fire(AchievementCatalog.Flawless);
+            if (!visa && q != null && q.Final >= 90f) Fire(AchievementCatalog.Quality90);
+            if (!visa && q != null && q.Findings.Count == 0) Fire(AchievementCatalog.Flawless);
             if (o.Urgent && known && delivered) Fire(AchievementCatalog.RushJob);
             if (complaint && e.Amount == o.Price) Fire(AchievementCatalog.SmoothTalker);
             if (!_s.PowerOn) Fire(AchievementCatalog.Candlelight);
@@ -308,15 +311,17 @@ namespace LegitEnough.Sim
                 if (_spec.TryGetValue(c.Id, out var old) && ReferenceEquals(old, c.Spec)) continue;
                 _spec[c.Id] = c.Spec;
                 if (old == null) continue;
-                var issues = Diff(old, c.Spec);
+                // A visa rule change touches the visa page only, and only a visa can follow it.
+                var type = c.LastRuleChangeVisa ? DocType.Visa : DocType.Passport;
+                var issues = type == DocType.Visa ? DiffVisa(old.Visa, c.Spec.Visa) : Diff(old, c.Spec);
                 if (issues.Count == 0) continue;
                 // The day the paper ran it (a change can be noticed a little later, e.g. across a day end).
                 int day = c.LastRuleChangeDay;
                 // Two changes on one day: the job has to follow both.
-                if (_changed.TryGetValue(c.Id, out var prev) && prev.Day == day)
+                if (_changed.TryGetValue(c.Id, out var prev) && prev.Day == day && prev.Type == type)
                     foreach (var i in prev.Issues)
                         if (!issues.Contains(i)) issues.Add(i);
-                _changed[c.Id] = (day, issues.ToArray());
+                _changed[c.Id] = (day, issues.ToArray(), type);
             }
         }
 
@@ -335,9 +340,42 @@ namespace LegitEnough.Sim
             return list;
         }
 
+        static List<Issue> DiffVisa(VisaSpec a, VisaSpec b)
+        {
+            var list = new List<Issue>();
+            if (a == null || b == null) return list;
+            if (a.Photo.Backdrop != b.Photo.Backdrop) list.Add(Issue.WrongBackdrop);
+            if (a.Photo.CoverageMin != b.Photo.CoverageMin || a.Photo.CoverageMax != b.Photo.CoverageMax)
+            {
+                list.Add(Issue.HeadTooSmall);
+                list.Add(Issue.HeadTooLarge);
+            }
+            if (a.Photo.SmileAllowed != b.Photo.SmileAllowed) list.Add(Issue.WrongExpression);
+            if (a.DateFormat != b.DateFormat) list.Add(Issue.WrongDateFormat);
+            int n = Math.Min(a.Classes.Length, b.Classes.Length);
+            bool mapping = a.Classes.Length != b.Classes.Length, entries = false, validity = false;
+            for (int i = 0; i < n; i++)
+            {
+                var x = a.Classes[i];
+                var y = b.Classes[i];
+                if (x.Code != y.Code || x.Purposes.Length != y.Purposes.Length) mapping = true;
+                else
+                    for (int k = 0; k < x.Purposes.Length; k++)
+                        if (Array.IndexOf(y.Purposes, x.Purposes[k]) < 0) mapping = true;
+                if (x.Entries != y.Entries) entries = true;
+                if (x.ValidityMonths != y.ValidityMonths) validity = true;
+            }
+            if (mapping) list.Add(Issue.WrongVisaClass);
+            if (entries) list.Add(Issue.WrongEntries);
+            if (validity) list.Add(Issue.WrongValidUntil);
+            return list;
+        }
+
         bool FollowsTodaysRuleChange(Order o, QualityReport q)
         {
             if (o.CountryId == null || !_changed.TryGetValue(o.CountryId, out var ch) || ch.Day != _s.Day) return false;
+            // A passport delivered on a visa-rule day (or the reverse) followed nothing new.
+            if (o.DocType != ch.Type) return false;
             if (ch.Issues.Length == 0 || q.Has(Issue.WrongCountry) || q.Has(Issue.WrongDocType)) return false;
             foreach (var i in ch.Issues)
             {

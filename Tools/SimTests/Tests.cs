@@ -495,7 +495,10 @@ namespace LegitEnough.SimTests
 
         public static void Session_TwentyDays_Bot()
         {
-            var s = new GameSession(2024);
+            // LE_LONGRUN_NOVISA=1 replays the wave-1 economy (no visa askers) for before/after comparisons.
+            var s = Environment.GetEnvironmentVariable("LE_LONGRUN_NOVISA") == "1"
+                ? new GameSession(2024, new GameRules { Tutorial = false, Visas = false })
+                : new GameSession(2024);
             var rng = new Rng(77);
             var printedFor = new HashSet<int>();
             int handed = 0, photos = 0, choices = 0;
@@ -507,6 +510,7 @@ namespace LegitEnough.SimTests
                 foreach (var c in s.CountryList)
                     if (!c.Owned && s.Standing.Reputation >= c.Spec.UnlockReputation && s.Ledger.Cash > c.Spec.HandbookPrice + 300)
                         s.BuyHandbook(c.Id);
+                Bot.BuyVisaLicenseWhenReady(s);
 
                 float guard = 0f;
                 bool dumped = false;
@@ -576,9 +580,19 @@ namespace LegitEnough.SimTests
             Console.WriteLine($"    totals: orders {s.Orders.All.Count}, handed {handed}, photos {photos}, choices {choices}, " +
                 $"success {successes}, failed {failures}, inbox {s.Inbox.Messages.Count}, clients {s.Clients.Count}, owned " +
                 string.Join("/", s.CountryList.Where(c => c.Owned).Select(c => c.Id)));
-            Assert.True(s.Orders.All.Count >= 10, "a steady stream of work over 20 days");
-            Assert.True(handed >= 8, "documents get delivered");
-            Assert.True(successes + failures > 0, "outcomes land");
+            // 1.0 retune (pickup fix, quieter heat, softer failures, rent per reputation tier): this run
+            // reaches ~530 rep, 60 orders, 6 sections and ~$46k by day 20 (before: ~270 rep, 51 orders, 5 sections).
+            // Wave 2 (visa askers from rep 100, the bot buys the license on day 9 and fills visas): ~570 rep,
+            // 61 orders, 9 sections and ~$28k (the license and three more sections were bought). The bands hold.
+            Assert.True(s.Orders.All.Count >= 40, "a steady stream of work over 20 days");
+            Assert.True(handed >= 40, "documents get delivered");
+            Assert.True(successes + failures >= 20, "outcomes land");
+            Assert.True(s.Standing.Reputation >= 350f, $"reputation climbs (day 20: {s.Standing.Reputation:0})");
+            Assert.True(s.CountryList.Count(c => c.Owned) >= 5, "sections bought along the way");
+            Assert.True(s.Ledger.Cash >= 10000, $"the shop makes money (day 20: {s.Ledger.Cash})");
+            int rent = -s.Ledger.Entries.Where(e => e.Day == 20 && e.Kind == LedgerKind.Rent).Sum(e => e.Amount);
+            Assert.Equal(Balance.DailyRent + Balance.RentPerRepTier * (int)s.Standing.Tier, rent, "rent climbs with the reputation tier");
+            Assert.True(rent > Balance.DailyRent, "past the first tier, rent is more than the base");
         }
 
         static string PickChoice(Visit v, Rng rng)

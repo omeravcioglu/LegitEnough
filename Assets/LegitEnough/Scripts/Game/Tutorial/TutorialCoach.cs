@@ -8,9 +8,10 @@ using Box = LegitEnough.Sim.Box;
 namespace LegitEnough.Game
 {
     /// <summary>
-    /// The demo's guided Day 1: Samir's France passport, start to cash. A sticky note from R.
+    /// The guided Day 1 (the demo's, and a full game started WITH NOTES on the NEW BUSINESS card; both
+    /// run on <see cref="GameSession.TutorialActive"/>): Samir's France passport, start to cash. A sticky note from R.
     /// gives one short order at a time and a bobbing arrow points at the thing to click.
-    /// On Day 2 a short, skippable morning tour shows the computer's SHOP (R.'s note, the France
+    /// On the demo's Day 2 (never in the full game) a short, skippable morning tour shows the computer's SHOP (R.'s note, the France
     /// update, the German section, the sale), and later notes say where to go when a visitor can't
     /// be served for want of a handbook section ("Click the COMPUTER, then SHOP").
     /// It is NOT an <see cref="Overlay"/>: it never touches the overlay stack, Top or ESC, and
@@ -151,12 +152,12 @@ namespace LegitEnough.Game
         GameSession S => _game.Session;
 
         /// <summary>
-        /// Guiding: demo Day 1 (not skipped, hints on: the trailer and store harnesses turn hints off),
-        /// or a Day-2 note is up. Skipping on Day 1 skips Day 2 too; hints off (F1) hides both.
+        /// Guiding: Day 1 of a guided game, demo or full (not skipped, hints on: the trailer and store harnesses
+        /// turn hints off), or a demo Day-2 note is up. Skipping on Day 1 skips Day 2 too; hints off (F1) hides both.
         /// </summary>
         public bool Active => Eligible && (S.TutorialActive || _showing);
 
-        /// <summary>Demo Day 2 of a guided demo: the SHOP tour and the "where to buy it" notes.</summary>
+        /// <summary>Demo Day 2 of a guided demo: the SHOP tour and the "where to buy it" notes (demo only, by design).</summary>
         bool DayTwo => S != null && S.IsDemo && S.Rules.Tutorial && S.Day == DemoCast.DayTwo;
 
         bool Eligible => S != null && !_skipped && _game.ShowHints && (S.TutorialActive || DayTwo);

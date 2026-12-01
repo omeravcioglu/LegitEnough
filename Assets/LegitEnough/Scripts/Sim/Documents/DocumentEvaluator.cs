@@ -12,6 +12,7 @@ namespace LegitEnough.Sim
         public static QualityReport Evaluate(FinishedDocument doc, Order order, CountrySpec target,
             CustomerProfile customer, PhotoLibrary photos)
         {
+            if (order.DocType == DocType.Visa) return VisaEvaluator.Evaluate(doc, order, target, customer, photos);
             var report = new QualityReport();
             var d = doc.Data;
             const ScoreArea F = ScoreArea.Formatting;
@@ -53,7 +54,7 @@ namespace LegitEnough.Sim
             _ => "",
         };
 
-        static void CheckPersonalField(DocField field, string typed, Identity id, DateFormat format, QualityReport r)
+        internal static void CheckPersonalField(DocField field, string typed, Identity id, DateFormat format, QualityReport r)
         {
             const ScoreArea I = ScoreArea.Information;
             string value = Labels.Normalize(typed);
@@ -133,7 +134,7 @@ namespace LegitEnough.Sim
                 r.Add(new Finding(Issue.MissingNumber, F, 20f, 0.85f, DocField.DocumentNumber));
         }
 
-        static void CheckDate(string typed, DateTime expected, DateFormat format, DocField field, Issue wrongIssue,
+        internal static void CheckDate(string typed, DateTime expected, DateFormat format, DocField field, Issue wrongIssue,
             float penalty, float multiplier, QualityReport r)
         {
             const ScoreArea F = ScoreArea.Formatting;
@@ -150,7 +151,7 @@ namespace LegitEnough.Sim
                 r.Add(new Finding(wrongIssue, F, penalty, multiplier, field, $"'{value}' vs '{Labels.FormatDate(expected, format)}'"));
         }
 
-        static string Digits(string s)
+        internal static string Digits(string s)
         {
             var sb = new StringBuilder();
             foreach (char c in s) if (c >= '0' && c <= '9') sb.Append(c);

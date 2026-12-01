@@ -24,6 +24,12 @@ namespace LegitEnough.Game
         /// <summary>True for menus and transition cards: the shop clock stops.</summary>
         public virtual bool PausesGame => false;
 
+        /// <summary>
+        /// True for screens that own the stage like the title does (campaign ending, game over, NEW
+        /// BUSINESS): no day cards, toasts or shop shortcuts over them.
+        /// </summary>
+        public virtual bool IsMenu => false;
+
         public virtual void Tick(float dt) { }
 
         /// <summary>Return true if ESC was consumed.</summary>

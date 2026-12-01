@@ -72,9 +72,18 @@ namespace LegitEnough.Sim
                 case NewsEffect.RuleChange:
                 {
                     var fresh = c.Spec.Clone();
-                    c.LastRuleChange = n.RuleBackdrop.HasValue ? NewsDesk.SetBackdrop(fresh, n.RuleBackdrop.Value)
-                        : n.RuleCoverageMin > 0f ? NewsDesk.SetCoverage(fresh, n.RuleCoverageMin)
-                        : NewsDesk.ChangeRule(fresh, Rng);
+                    if (n.VisaRule && fresh.Visa != null)
+                    {
+                        c.LastRuleChange = NewsDesk.ChangeVisaRule(fresh.Visa, Rng);
+                        c.LastRuleChangeVisa = true;
+                    }
+                    else
+                    {
+                        c.LastRuleChange = n.RuleBackdrop.HasValue ? NewsDesk.SetBackdrop(fresh, n.RuleBackdrop.Value)
+                            : n.RuleCoverageMin > 0f ? NewsDesk.SetCoverage(fresh, n.RuleCoverageMin)
+                            : NewsDesk.ChangeRule(fresh, Rng);
+                        c.LastRuleChangeVisa = false;
+                    }
                     if (n.RuleNote != null && fresh.Notes.Length > 0) fresh.Notes[0] = n.RuleNote;
                     if (c.HandbookSpec == null) c.HandbookSpec = c.Spec;
                     c.Spec = fresh;
@@ -101,6 +110,11 @@ namespace LegitEnough.Sim
                 case NewsEffect.EquipmentSale:
                     _saleMultiplier = n.Magnitude;
                     _saleUntilDay = Day + n.Days - 1;
+                    break;
+                case NewsEffect.VisaBacklog:
+                    if (c == null) break;
+                    c.VisaDemandMultiplier = n.Magnitude;
+                    c.VisaDemandUntilDay = Day + n.Days - 1;
                     break;
             }
         }

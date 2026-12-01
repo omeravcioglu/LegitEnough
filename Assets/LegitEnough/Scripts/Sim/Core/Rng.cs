@@ -7,7 +7,7 @@ namespace LegitEnough.Sim
     /// Deterministic PCG32 generator. The same seed produces the same sequence on every
     /// platform, which is what lets customer #142 look and act the same every time.
     /// </summary>
-    public sealed class Rng
+    public sealed partial class Rng
     {
         ulong _state;
         readonly ulong _inc;

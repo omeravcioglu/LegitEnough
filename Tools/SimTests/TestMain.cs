@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Reflection;
 using System.Threading;
 using LegitEnough.Sim;
 
@@ -63,7 +64,33 @@ namespace LegitEnough.SimTests
                 ("Crop_LiteralPlayerPasses", CropTests.Crop_LiteralPlayerPasses),
                 ("Crop_OpeningFrameAndControls", CropTests.Crop_OpeningFrameAndControls),
                 ("Crop_ResizeAboutGuide", CropTests.Crop_ResizeAboutGuide),
+                ("LongRun_NinetyDayCampaigns", LongRunTests.LongRun_NinetyDayCampaigns),
+                ("Save_ResumeIsDeterministic", SaveTests.Save_ResumeIsDeterministic),
+                ("Save_MorningAndMidDayResume", SaveTests.Save_MorningAndMidDayResume),
+                ("Save_EveryNightChain", SaveTests.Save_EveryNightChain),
+                ("Save_RefusalsAndBadFiles", SaveTests.Save_RefusalsAndBadFiles),
             };
+
+            // Newer test files register themselves: any class in this assembly with a
+            // `public static (string, Action)[] Register` field or property, sorted by class name.
+            // Owners of new test files only add a Register array; this file needs no more edits.
+            var registering = new List<Type>();
+            foreach (var t in typeof(TestMain).Assembly.GetTypes())
+            {
+                if (t.GetField("Register", BindingFlags.Public | BindingFlags.Static)?.FieldType == typeof((string, Action)[])
+                    || t.GetProperty("Register", BindingFlags.Public | BindingFlags.Static)?.PropertyType == typeof((string, Action)[]))
+                    registering.Add(t);
+            }
+            registering.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+            var known = new HashSet<string>();
+            foreach (var (name, _) in tests) known.Add(name);
+            foreach (var t in registering)
+            {
+                var field = t.GetField("Register", BindingFlags.Public | BindingFlags.Static);
+                var value = field != null ? field.GetValue(null) : t.GetProperty("Register", BindingFlags.Public | BindingFlags.Static).GetValue(null);
+                foreach (var entry in (value as (string, Action)[]) ?? Array.Empty<(string, Action)>())
+                    if (known.Add(entry.Item1)) tests.Add(entry);
+            }
 
             foreach (var (name, test) in tests)
             {

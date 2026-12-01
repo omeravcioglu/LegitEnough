@@ -16,7 +16,10 @@ namespace LegitEnough.Game
     public static class CropWords
     {
         /// <summary>The country of the job this photo is for, or null.</summary>
-        public static string CountryOf(GameSession s, PhotoCapture photo)
+        public static string CountryOf(GameSession s, PhotoCapture photo) => OrderOf(s, photo)?.CountryId;
+
+        /// <summary>The job this photo is for (the sitting's order, else the newest job for this face), or null.</summary>
+        public static Order OrderOf(GameSession s, PhotoCapture photo)
         {
             if (s == null || photo == null) return null;
             Order order = null;
@@ -28,13 +31,30 @@ namespace LegitEnough.Game
                 foreach (var o in s.Orders.All)
                     if (o.CustomerId == photo.CustomerId) order = o; // the newest job for this face
             }
-            return order?.CountryId;
+            return order;
         }
 
         public static string NameOf(GameSession s, string countryId)
         {
             var c = s?.Country(countryId);
             return c != null ? c.Spec.Name : "";
+        }
+
+        /// <summary>The rule set's name for a job: "France", or "France visa" (its own photo rules).</summary>
+        public static string NameOf(GameSession s, Order order)
+        {
+            if (order == null) return "";
+            string name = NameOf(s, order.CountryId);
+            return order.DocType == DocType.Visa && name.Length > 0 ? name + " visa" : name;
+        }
+
+        /// <summary>What the player's handbook says about this photo's job: passport or visa photo rules (null: not owned).</summary>
+        public static PhotoRules RulesFor(GameSession s, PhotoCapture photo, out string countryId, out string name)
+        {
+            var order = OrderOf(s, photo);
+            countryId = order?.CountryId;
+            name = NameOf(s, order);
+            return order != null ? Framing.HandbookPhotoRules(s, order) : Framing.HandbookPhotoRules(s, countryId);
         }
 
         public static int Pct(float fraction) => Mathf.RoundToInt(fraction * 100f);
@@ -180,11 +200,9 @@ namespace LegitEnough.Game
         public ReviewView(GameRoot game, PhotoCapture photo) : base(game, "le-overlay--camera")
         {
             _photo = photo;
-            _countryId = CropWords.CountryOf(S, photo);
-            _rules = Framing.HandbookPhotoRules(S, _countryId);
+            _rules = CropWords.RulesFor(S, photo, out _countryId, out string country);
             _check = Framing.Check(photo, _rules);
             bool uncropped = IsUncropped(photo);
-            string country = CropWords.NameOf(S, _countryId);
 
             Ui.Text("THE PHOTO", "le-h1", Root).At(140, 40, 800, 60);
             Ui.Text("Look at it properly. Eyes open? Right expression? Right background? Head straight? Glasses? Head big enough?", "le-text", Root).At(140, 100, 1400, 60);
@@ -363,9 +381,7 @@ namespace LegitEnough.Game
         public CropView(GameRoot game, PhotoCapture photo) : base(game, "le-overlay--camera")
         {
             _photo = photo;
-            _countryId = CropWords.CountryOf(S, photo);
-            _country = CropWords.NameOf(S, _countryId);
-            _rules = Framing.HandbookPhotoRules(S, _countryId);
+            _rules = CropWords.RulesFor(S, photo, out _countryId, out _country);
             _opening = Framing.OpeningCrop(photo.HeadInFrame, _rules);
             // A fresh shot opens on the practice frame; a cropped one keeps its crop.
             _crop = ReviewView.IsUncropped(photo) ? _opening : photo.Crop;

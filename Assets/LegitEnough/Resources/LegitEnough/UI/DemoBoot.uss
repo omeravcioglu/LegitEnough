@@ -58,8 +58,10 @@
 /* ---------------------------------------------------------------- settings */
 
 .le-settings { width: 900px; }
-.le-settings > .le-h1 { -unity-text-align: middle-center; margin-bottom: 24px; }
-.le-set__row { margin: 6px 0; min-height: 60px; }
+.le-settings > .le-h1 { -unity-text-align: middle-center; margin-bottom: 12px; }
+/* Nine rows (volume, music, SFX, fullscreen, hints, FAST WAIT, frame rate, larger text, logs) fit 1080px:
+   compact rows, the hints help and the log path as one muted line each. */
+.le-set__row { margin: 3px 0; min-height: 54px; }
 .le-set__label {
     -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp");
     font-size: 24px;
@@ -67,7 +69,7 @@
     width: 300px;
     flex-shrink: 0;
 }
-/* The row the arrow keys adjust (VOLUME or MUSIC; UP/DOWN picks). */
+/* The row the arrow keys adjust (VOLUME, MUSIC or SFX; UP/DOWN picks). */
 .le-set__label--picked { color: var(--le-accent); }
 /* 832px of content against the 808px volume row: nothing in it may shrink under the '+'. */
 .le-set__pips { margin: 0 6px; flex-shrink: 0; }
@@ -93,7 +95,7 @@
     border-right-color: #7a5418;
 }
 .le-set__value { font-size: 24px; color: var(--le-text); width: 84px; flex-shrink: 0; -unity-text-align: middle-right; }
-.le-btn.le-set__toggle { min-width: 120px; margin: 6px 0; }
+.le-btn.le-set__toggle { min-width: 120px; margin: 3px 0; }
 .le-btn.le-set__toggle--on {
     background-color: #b8782a;
     color: #1c1206;
@@ -102,9 +104,14 @@
     border-bottom-color: #5a3810;
     border-right-color: #5a3810;
 }
-.le-settings__help { font-size: 24px; margin: 6px 0 12px 300px; }
-.le-settings__foot { margin-top: 18px; }
-.le-settings__keys { font-size: 24px; -unity-text-align: middle-center; margin-top: 12px; }
+.le-settings__help { font-size: 24px; margin: 0 0 6px 300px; }
+.le-settings__foot { margin-top: 12px; }
+.le-settings__keys { font-size: 24px; -unity-text-align: middle-center; margin-top: 8px; }
+/* What a toggle does, beside it. */
+.le-set__note { font-size: 24px; margin: 0 0 0 18px; flex-shrink: 1; }
+.le-btn.le-set__logs { margin: 3px 0; }
+/* The log file's path under the LOGS row (the Deck has no file browser: the path is the help). */
+.le-set__path { font-size: 24px; margin: 0 0 6px 300px; white-space: normal; }
 
 /* ---------------------------------------------------------------- pause */
 

@@ -207,8 +207,20 @@ namespace LegitEnough.Sim
                 case Issue.WrongBackdrop: return "Is the background supposed to be that color?";
                 case Issue.WrongCover: return "Shouldn't the cover be a different color?";
                 case Issue.MissingField: return "Some of this is blank.";
+                case Issue.WrongVisaClass:
+                {
+                    int cut = f.Detail.IndexOf(" for ", System.StringComparison.Ordinal);
+                    string typed = cut > 0 ? f.Detail.Substring(0, cut) : "";
+                    return typed.Length > 0 && typed != "none"
+                        ? $"This says {typed}. I told you what it's for."
+                        : "What kind of visa is this supposed to be?";
+                }
+                case Issue.WrongValidFrom: return "I leave on a different day. This starts on the wrong day.";
+                case Issue.PastPassportExpiry: return "My passport runs out before this does. Is that... allowed?";
                 case Issue.Misspelled:
                 case Issue.WrongValue:
+                    if (f.Field == DocField.PassportNumber) return "That's not my passport number.";
+                    if (f.Field == DocField.Nationality) return "That's not where I'm from.";
                     if (f.Field == DocField.Surname || f.Field == DocField.GivenNames)
                         return Pick(rng, "That's not how you spell my name.", "That's not my name.");
                     if (f.Field == DocField.DateOfBirth) return "That's not my birthday.";
@@ -288,6 +300,22 @@ namespace LegitEnough.Sim
             public const string ComeBackTomorrow = "Come back tomorrow.";
             public const string CantDoIt = "I can't do it. Sorry.";
             public const string AlmostDone = "Almost done.";
+            public const string NoVisas = "We don't do visas.";
         }
+
+        // ------------------------------------------------------------------ visas
+
+        /// <summary>A former client whose passport worked, back for a visa into it.</summary>
+        public static string VisaReturning(CustomerProfile p, CountrySpec country) =>
+            $"Me again. The passport worked. Now I need a visa for {country.Name}.";
+
+        /// <summary>Said after the request by someone with their own passport. Visa stream only.</summary>
+        public static string VisaRequestExtra(CustomerProfile p, Rng visaRng) => Pick(visaRng,
+            "I have a passport. I just can't get the visa.",
+            "My passport is real. The visa is the problem.",
+            "They keep refusing the visa. The passport is fine.");
+
+        /// <summary>The shop owns visa work, at the counter, when a license purchase re-offers the job.</summary>
+        public const string VisaLicenseBoughtLine = "Wait... You do visas now? Then let's talk.";
     }
 }

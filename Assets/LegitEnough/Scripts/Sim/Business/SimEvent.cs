@@ -29,6 +29,13 @@ namespace LegitEnough.Sim
         Purchase,
         ReputationChanged,
         Toast,
+        // Campaign (append-only).
+        BookPaid,
+        GoalMet,
+        UndercoverRevealed,
+        Raided,
+        CampaignOver,
+        EndingReached,
     }
 
     /// <summary>A notification for the presentation layer (sounds, popups, animations).</summary>
@@ -70,5 +77,7 @@ namespace LegitEnough.Sim
         public float HeatStart;
         public float HeatEnd;
         public readonly List<KeyValuePair<string, int>> Lines = new List<KeyValuePair<string, int>>();
+        /// <summary>The campaign half of the night (R.'s book, warnings, raids); null outside a campaign.</summary>
+        public CampaignNight Campaign;
     }
 }

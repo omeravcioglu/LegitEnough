@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace LegitEnough.Sim
 {
     /// <summary>The desk printer. Pages print one at a time in real time and land in the tray.</summary>
-    public sealed class Printer
+    public sealed partial class Printer
     {
         readonly List<PrintedPage> _queue = new List<PrintedPage>();
         float _jamAt = 2f;
@@ -57,7 +57,10 @@ namespace LegitEnough.Sim
                 }
             }
 
-            Progress += dt / (Model.PrintSeconds * Math.Max(1f, Slowdown));
+            float seconds = Model.PrintSeconds * Math.Max(1f, Slowdown);
+            // A visa sticker is a small print.
+            if (Printing.Data != null && Printing.Data.DocType == DocType.Visa) seconds *= Balance.VisaPrintTimeFactor;
+            Progress += dt / seconds;
             if (Progress >= _jamAt)
             {
                 Progress = _jamAt;
@@ -85,6 +88,18 @@ namespace LegitEnough.Sim
                 return;
             }
             if (Printing != null && rng.Chance(0.5f)) Printing.Smudged = true;
+        }
+
+        /// <summary>Everything in and on the printer goes (a raid): the queue, the page in progress, the tray, any jam.</summary>
+        public void ClearAll()
+        {
+            _queue.Clear();
+            Tray.Clear();
+            Printing = null;
+            Progress = 0f;
+            Jammed = false;
+            SafeJam = false;
+            _jamAt = 2f;
         }
 
         public PrintedPage TakeFromTray(int pageId)

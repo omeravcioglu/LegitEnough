@@ -14,10 +14,12 @@ namespace LegitEnough.Sim
         public int OrderId;
         public int ReferredBy;
         public StoryBeat Beat;
+        /// <summary>Campaign: this walk-in is one of Varga's people (dropped if a returning client walks in instead).</summary>
+        public bool Undercover;
     }
 
     /// <summary>Decides who walks through the door and when (design doc §34, §44).</summary>
-    public sealed class CustomerDirector
+    public sealed partial class CustomerDirector
     {
         readonly List<ScheduledArrival> _arrivals = new List<ScheduledArrival>();
 
@@ -56,6 +58,17 @@ namespace LegitEnough.Sim
             a.At = at;
             Add(a);
         }
+
+        /// <summary>Removes and returns today's story arrivals (a raid closes the shop; the beats move to tomorrow).</summary>
+        public List<ScheduledArrival> TakeStoryOn(int day)
+        {
+            var taken = _arrivals.FindAll(a => a.Kind == ArrivalKind.Story && a.At.Day == day);
+            _arrivals.RemoveAll(a => a.Kind == ArrivalKind.Story && a.At.Day == day);
+            return taken;
+        }
+
+        /// <summary>Removes every arrival that matches.</summary>
+        public void DropAll(Predicate<ScheduledArrival> match) => _arrivals.RemoveAll(match);
 
         /// <summary>Drops arrivals that can no longer happen today (shop closed).</summary>
         public void DropNewJobsBefore(GameTime cutoff)

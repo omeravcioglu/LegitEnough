@@ -164,6 +164,13 @@ namespace LegitEnough.Sim
         {
             var o = Orders.Get(orderId);
             if (o == null || !Computer.ImportsNames) return false;
+            if (o.Draft.DocType == DocType.Visa && o.Host != null)
+            {
+                // A visa copies the names in their passport.
+                o.Draft.Set(DocField.Surname, o.Host.Surname);
+                o.Draft.Set(DocField.GivenNames, o.Host.GivenNames);
+                return true;
+            }
             var id = Clients.Get(o.CustomerId).Identity;
             o.Draft.Set(DocField.Surname, id.Surname);
             o.Draft.Set(DocField.GivenNames, id.GivenNames);
@@ -176,6 +183,16 @@ namespace LegitEnough.Sim
             var o = Orders.Get(orderId);
             var c = Country(o?.Draft.CountryId);
             if (o == null || c == null || !Computer.AutoFormatsDates) return false;
+            if (o.Draft.DocType == DocType.Visa)
+            {
+                if (c.Spec.Visa == null) return true;
+                foreach (var f in new[] { DocField.DateOfBirth, DocField.ValidFrom, DocField.ValidUntil })
+                {
+                    if (Labels.TryParseAnyFormat(o.Draft.Get(f), out var d))
+                        o.Draft.Set(f, Labels.FormatDate(d, c.Spec.Visa.DateFormat));
+                }
+                return true;
+            }
             foreach (var f in new[] { DocField.DateOfBirth, DocField.DateOfIssue, DocField.DateOfExpiry })
             {
                 if (Labels.TryParseAnyFormat(o.Draft.Get(f), out var d))
@@ -190,6 +207,7 @@ namespace LegitEnough.Sim
             var o = Orders.Get(orderId);
             if (o == null) return "";
             string prefix = o.Draft.CountryId ?? "XX";
+            if (o.Draft.DocType == DocType.Visa) prefix = "V" + prefix;
             char letter = (char)('A' + Rng.Range(0, 26));
             string number = $"{prefix}-{Rng.Range(1000, 9999).ToString(CultureInfo.InvariantCulture)}-{Rng.Range(100, 999).ToString(CultureInfo.InvariantCulture)}{letter}";
             o.Draft.Set(DocField.DocumentNumber, number);
@@ -225,25 +243,41 @@ namespace LegitEnough.Sim
 
         public void ClearPrinterJam() => Printer.ClearJam(Rng);
 
-        /// <summary>Put a printed data page into a blank booklet of the chosen cover colour.</summary>
+        /// <summary>
+        /// Put a printed data page into a blank booklet of the chosen cover colour, or (a visa sticker for
+        /// a visa order) AFFIX the sticker into the customer's passport. A visa page for an order without a
+        /// passport goes into a blank black booklet; a passport page for a visa order is bound as usual.
+        /// The scorer catches both (WrongDocType).
+        /// </summary>
         public FinishedDocument BindPage(int pageId)
         {
             var page = Printer.TakeFromTray(pageId);
             if (page == null) return null;
-            Ledger.Record(Clock.Now, LedgerKind.Supplies, -Balance.BlankBookletCost, "Blank booklet");
-            Clock.Spend(Balance.BindMinutes);
+            var o = Orders.Get(page.OrderId);
+            bool visaPage = page.Data != null && page.Data.DocType == DocType.Visa;
+            bool affix = visaPage && o?.Host != null;
+            if (affix)
+            {
+                Ledger.Record(Clock.Now, LedgerKind.Supplies, -Balance.VisaStickerCost, "Visa sticker");
+                Clock.Spend(Balance.AffixMinutes);
+            }
+            else
+            {
+                Ledger.Record(Clock.Now, LedgerKind.Supplies, -Balance.BlankBookletCost, "Blank booklet");
+                Clock.Spend(Balance.BindMinutes);
+            }
             var doc = new FinishedDocument
             {
                 Id = _nextDocId++,
                 OrderId = page.OrderId,
                 Data = page.Data,
                 IssuedDay = page.PrintedAt.Day,
-                BookletCover = page.Data.Cover ?? CoverColor.Black,
+                BookletCover = affix ? o.Host.Cover : visaPage ? CoverColor.Black : page.Data.Cover ?? CoverColor.Black,
                 BoundAt = Clock.Now,
                 Smudged = page.Smudged,
+                Host = affix ? o.Host : null,
             };
             DeskDocuments.Add(doc);
-            var o = Orders.Get(page.OrderId);
             if (o != null && o.IsOpen)
             {
                 o.Document = doc;
@@ -403,8 +437,11 @@ namespace LegitEnough.Sim
             record.Jobs++;
             record.TotalPaid += amount;
             Country(o.CountryId).JobsDone++;
+            if (o.DocType == DocType.Visa) VisasDelivered++;
 
-            bool late = Clock.Now > o.Deadline;
+            // A pickup comes back at its deadline and pays a few minutes later: it isn't late if the
+            // booklet was bound by then (the live demo keeps the old rule until its own update).
+            bool late = Clock.Now > o.Deadline && (IsDemo || !PickupReadyInTime(v));
             if (late) Standing.AddReputation(-5f);
             else if (!reduced) Standing.AddReputation(3f);
 
@@ -412,6 +449,18 @@ namespace LegitEnough.Sim
             v.Say(Lines.Pay(v.Customer, amount, reduced, Rng));
             v.Say(Lines.Farewell(v.Customer, Rng));
             LeaveAfterLines(v);
+        }
+
+        /// <summary>
+        /// A pickup customer whose booklet was bound by the deadline. They come back at the deadline,
+        /// so the minutes spent at the counter don't make the shop late.
+        /// </summary>
+        bool PickupReadyInTime(Visit v)
+        {
+            var o = v.Order;
+            if (v.Kind != ArrivalKind.Pickup || o == null) return false;
+            bool InTime(FinishedDocument d) => d != null && d.OrderId == o.Id && d.BoundAt <= o.Deadline;
+            return InTime(o.Document) || InTime(v.Holding) || InTime(v.PendingHandover) || DeskDocuments.Exists(InTime);
         }
 
         void PlanOutcome(Visit v, Order o)
@@ -422,12 +471,21 @@ namespace LegitEnough.Sim
                 : v.Request.DestinationCity;
             // The demo's first job always reports back, on the Day 2 morning card.
             bool demoSamir = IsDemo && v.Beat?.BeatId == StoryCast.SamirBeatId;
-            var po = OutcomeModel.Decide(o, v.Customer, country.Risk(Day), Standing.Heat, Clock.Now, city, Rng, demoSamir);
+            // Full game: the story's people (Samir, Youssef) always write back, and the passport alone decides.
+            bool storyBeat = !IsDemo && StoryCast.IsStoryBeat(v.Beat);
+            float risk = country.Risk(Day);
+            // A visa rides on a passport: their own real one is safer than one we made.
+            if (o.DocType == DocType.Visa) risk *= HostRisk(o);
+            var po = OutcomeModel.Decide(o, v.Customer, risk, Standing.Heat, Clock.Now, city, Rng, demoSamir || storyBeat);
             if (demoSamir)
             {
                 // Decide still ran (same dice as always); the demo verdict is the passport's quality alone.
                 po.Kind = DemoCast.SamirOutcome(o.Quality?.Final ?? 0f);
                 po.ResolvesAt = DemoCast.SamirOutcomeAt(Clock.Now);
+            }
+            else if (storyBeat)
+            {
+                po.Kind = StoryCast.Verdict(o.Quality?.Final ?? 0f);
             }
             PendingOutcomes.Add(po);
             o.OutcomeDay = po.ResolvesAt.Day;
@@ -467,10 +525,11 @@ namespace LegitEnough.Sim
 
         // ------------------------------------------------------------------ debug
 
-        /// <summary>Development helper: a walk-in arrives right now.</summary>
-        public void DebugSpawnWalkIn()
+        /// <summary>Development helper: a walk-in arrives right now (visa: they ask for a visa).</summary>
+        public void DebugSpawnWalkIn(bool visa = false)
         {
             if (Phase == DayPhase.Morning) OpenShop();
+            if (visa) DebugForceNextRequest(DocType.Visa);
             StartVisit(new ScheduledArrival { At = Clock.Now, Kind = ArrivalKind.NewJob });
         }
 

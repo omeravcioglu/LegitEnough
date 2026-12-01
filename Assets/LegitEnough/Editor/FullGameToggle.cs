@@ -5,8 +5,10 @@ namespace LegitEnough.EditorTools
     /// <summary>
     /// Legit Enough > Play Full Game in Editor: a checked menu item that makes Play mode start the
     /// full game instead of the demo. It only writes an EditorPrefs switch that GameRoot.Awake reads
-    /// in the Editor (never in batch mode or a player), so GameRoot.DemoBuild stays true in source
-    /// and the player build (BuildDemo, which refuses anything else) is always the demo.
+    /// in the Editor (never in batch mode or a player). The player's edition comes from the build:
+    /// the LE_FULL define (build-full*.ps1) makes the full game, without it the build is the demo.
+    /// Steam (the overlay, the Deck keyboard, achievements) starts in the Editor too when the switch
+    /// is on and the Steam client is running.
     /// </summary>
     public static class FullGameToggle
     {

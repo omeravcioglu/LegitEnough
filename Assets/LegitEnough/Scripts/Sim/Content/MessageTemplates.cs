@@ -108,5 +108,19 @@ namespace LegitEnough.Sim
             "Everything you need is in the HANDBOOK. Read it. Then read it again.\n\n" +
             "Photograph them, make the document, print it, bind it, hand it over, get paid. " +
             "Nobody needs it perfect. It needs to be legit enough.\n\nDon't get greedy. — R.";
+
+        // ---------- Visas (full game) ----------
+        public const string VisaTeaserSubject = "visas";
+        public const string VisaTeaserBody =
+            "People keep asking for visas. Real passport, no visa: they come to us. " +
+            "There's a license for the sticker stock and the templates. SHOP, $1,200. Worth it. — R.";
+        public const string VisaIntroSubject = "visa work";
+        public const string VisaIntroBody =
+            "Their passport, our sticker.\n" +
+            "Template = where they're GOING. Not where they're from.\n" +
+            "Class = what the sheet says. Not what they tell you.\n" +
+            "Valid from the day they leave. Never past their passport's expiry.\n" +
+            "Visa photos have their own rules. Read the VISA PHOTO page.\n" +
+            "Print the sticker, then AFFIX it into their passport. — R.";
     }
 }

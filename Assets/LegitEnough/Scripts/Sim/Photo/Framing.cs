@@ -219,6 +219,19 @@ namespace LegitEnough.Sim
             return s.HandbookRules(countryId)?.Photo;
         }
 
+        /// <summary>
+        /// The binder's photo rules for this order's document: the VISA PHOTO page for a visa order,
+        /// the passport photo page otherwise. Null if the section isn't owned.
+        /// </summary>
+        public static PhotoRules HandbookPhotoRules(GameSession s, Order o)
+        {
+            if (s == null || o == null) return null;
+            if (o.DocType != DocType.Visa) return HandbookPhotoRules(s, o.CountryId);
+            var c = s.Country(o.CountryId);
+            if (c == null || !c.Owned) return null;
+            return s.HandbookRules(o.CountryId)?.Visa?.Photo;
+        }
+
         // ------------------------------------------------------------------ ruler
 
         public static float GuideY(Box crop) => crop.Y + GuideTop * crop.H;

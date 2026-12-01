@@ -86,12 +86,16 @@ namespace LegitEnough.Sim
         /// <summary>Handwritten notes from the previous owner, shown in the handbook.</summary>
         public string[] Notes = Array.Empty<string>();
 
+        /// <summary>Visa template and rules; null = no visa work for this country.</summary>
+        public VisaSpec Visa;
+
         public CountrySpec Clone()
         {
             var c = (CountrySpec)MemberwiseClone();
             c.Photo = Photo.Clone();
             c.Passport = Passport.Clone();
             c.Notes = (string[])Notes.Clone();
+            c.Visa = Visa?.Clone();
             return c;
         }
 

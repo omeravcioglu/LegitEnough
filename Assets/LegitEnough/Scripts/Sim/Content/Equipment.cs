@@ -55,7 +55,7 @@ namespace LegitEnough.Sim
             },
             new EquipmentDef
             {
-                Id = "cam3", Slot = EquipmentSlot.Camera, Tier = 3, Name = "Halden Pro S", Price = 4200,
+                Id = "cam3", Slot = EquipmentSlot.Camera, Tier = 3, Name = "Halden Pro S", Price = 9200,
                 Blurb = "Studio grade. Zero lag. Every pore.",
                 ShutterLag = 0f, MaxZoom = 3f, SensorHeightPx = 3600, Noise = 0f,
             },
@@ -71,7 +71,7 @@ namespace LegitEnough.Sim
             },
             new EquipmentDef
             {
-                Id = "prn3", Slot = EquipmentSlot.Printer, Tier = 3, Name = "Pressline 900", Price = 3400,
+                Id = "prn3", Slot = EquipmentSlot.Printer, Tier = 3, Name = "Pressline 900", Price = 7500,
                 Blurb = "Professional output in seconds.", PrintSeconds = 3.5f, JamChance = 0f,
             },
             new EquipmentDef
@@ -86,7 +86,7 @@ namespace LegitEnough.Sim
             },
             new EquipmentDef
             {
-                Id = "pc3", Slot = EquipmentSlot.Computer, Tier = 3, Name = "Workstation XL", Price = 4600,
+                Id = "pc3", Slot = EquipmentSlot.Computer, Tier = 3, Name = "Workstation XL", Price = 10000,
                 Blurb = "Imports names and reformats dates for each template.", ImportsNames = true, AutoFormatsDates = true,
             },
             new EquipmentDef
@@ -101,7 +101,7 @@ namespace LegitEnough.Sim
             },
             new EquipmentDef
             {
-                Id = "stn3", Slot = EquipmentSlot.PhotoStation, Tier = 3, Name = "Studio Kit", Price = 2800,
+                Id = "stn3", Slot = EquipmentSlot.PhotoStation, Tier = 3, Name = "Studio Kit", Price = 6200,
                 Blurb = "Softboxes and seamless paper. Photos look expensive.", BackdropSwapSeconds = 0.3f, LightingBonus = 4f,
             },
         };

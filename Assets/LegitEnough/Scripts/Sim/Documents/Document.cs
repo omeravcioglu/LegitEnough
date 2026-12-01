@@ -58,5 +58,7 @@ namespace LegitEnough.Sim
         public CoverColor BookletCover;
         public GameTime BoundAt;
         public bool Smudged;
+        /// <summary>Visa: the passport the sticker was affixed into (null for a booklet we bound).</summary>
+        public HostPassport Host;
     }
 }

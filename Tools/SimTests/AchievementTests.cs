@@ -231,7 +231,7 @@ namespace LegitEnough.SimTests
                 var s = new GameSession(12345);
                 var t = new AchievementTracker(s);
                 var book = new AchievementBook(new MemoryAchievementStore(), false);
-                s.Ledger.Record(s.Now, LedgerKind.Other, 20000, "test money");
+                s.Ledger.Record(s.Now, LedgerKind.Other, 40000, "test money"); // tier-3 kit costs $32,900
                 t.Poll();
                 foreach (var id in new[] { "cam3", "prn3", "pc3", "stn3" }) Assert.True(s.BuyEquipment(id), $"buy {id}");
                 t.Poll();
@@ -424,6 +424,7 @@ namespace LegitEnough.SimTests
                 foreach (var c in s.CountryList)
                     if (!c.Owned && s.Standing.Reputation >= c.Spec.UnlockReputation && s.Ledger.Cash > c.Spec.HandbookPrice + 300)
                         s.BuyHandbook(c.Id);
+                Bot.BuyVisaLicenseWhenReady(s);
 
                 float guard = 0f;
                 while (true)
@@ -549,6 +550,9 @@ namespace LegitEnough.SimTests
                 return d;
             }
         }
+
+        /// <summary>A whole demo played by the bot (default plan), for other test files (visa checks).</summary>
+        internal static GameSession PlayWholeDemo(ulong seed) => PlayDemo(seed, new Plan { BuyGermanyMorning = true }).S;
 
         static DemoRun PlayDemo(ulong seed, Plan plan)
         {

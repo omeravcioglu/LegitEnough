@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace LegitEnough.Sim
@@ -40,11 +41,18 @@ namespace LegitEnough.Sim
         /// <summary>Day the consequence message lands (0 = not scheduled).</summary>
         public int OutcomeDay;
 
+        // ---------- Visa orders (copied from the request) ----------
+        public VisaPurpose Purpose;
+        public DateTime TravelDate;
+        public HostPassport Host;
+        public List<SlipLine> Trip;
+
+        public bool IsVisa => DocType == DocType.Visa;
         public bool IsOpen => Status == OrderStatus.AwaitingPhoto || Status == OrderStatus.InProduction || Status == OrderStatus.Ready;
         public bool IsLate(GameTime now) => IsOpen && now > Deadline;
     }
 
-    public sealed class OrderBook
+    public sealed partial class OrderBook
     {
         readonly List<Order> _orders = new List<Order>();
         int _nextId = 1;
@@ -64,8 +72,12 @@ namespace LegitEnough.Sim
                 Created = now,
                 Deadline = req.Deadline,
                 WaitsInShop = req.WaitsInShop,
+                Purpose = req.Purpose,
+                TravelDate = req.TravelDate,
+                Host = req.Host,
+                Trip = req.Trip,
             };
-            o.Draft = new DocumentDraft { OrderId = o.Id };
+            o.Draft = new DocumentDraft { OrderId = o.Id, DocType = req.DocType };
             _orders.Add(o);
             return o;
         }
@@ -81,7 +93,7 @@ namespace LegitEnough.Sim
     }
 
     /// <summary>Kept photographs, by id.</summary>
-    public sealed class PhotoLibrary
+    public sealed partial class PhotoLibrary
     {
         readonly Dictionary<int, PhotoCapture> _photos = new Dictionary<int, PhotoCapture>();
         int _nextId = 1;

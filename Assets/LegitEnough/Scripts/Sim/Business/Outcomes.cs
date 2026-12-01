@@ -57,19 +57,29 @@ namespace LegitEnough.Sim
             };
         }
 
-        public static float ReputationDelta(OutcomeKind kind, int price) => kind switch
+        /// <param name="demo">The live demo keeps its original (harsher) failure penalty.</param>
+        public static float ReputationDelta(OutcomeKind kind, int price, bool demo = false) => kind switch
         {
             OutcomeKind.Success => Math.Min(35f, 10f + price / 60f),
-            OutcomeKind.Failed => -Math.Min(45f, 18f + price / 40f),
+            OutcomeKind.Failed => demo
+                ? -Math.Min(Balance.DemoFailureRepCap, Balance.DemoFailureRepBase + price / Balance.DemoFailureRepPriceDivisor)
+                : -Math.Min(Balance.FailureRepCap, Balance.FailureRepBase + price / Balance.FailureRepPriceDivisor),
             OutcomeKind.Missing => -5f,
             _ => 0f,
         };
 
-        public static float HeatDelta(OutcomeKind kind) => kind switch
+        public static float HeatDelta(OutcomeKind kind, bool demo = false) => kind switch
         {
-            OutcomeKind.Failed => Balance.HeatOnFailure,
+            OutcomeKind.Failed => demo ? Balance.DemoHeatOnFailure : Balance.HeatOnFailure,
             OutcomeKind.Missing => 6f,
             _ => 0f,
         };
+
+        /// <summary>Heat from an outcome by document type: a caught visa draws less (their own passport did most of the talking).</summary>
+        public static float HeatDelta(OutcomeKind kind, DocType type, bool demo = false)
+        {
+            float h = HeatDelta(kind, demo);
+            return type == DocType.Visa ? h * Balance.VisaFailureHeatFactor : h;
+        }
     }
 }

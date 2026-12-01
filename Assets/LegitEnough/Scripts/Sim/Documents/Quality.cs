@@ -42,6 +42,13 @@ namespace LegitEnough.Sim
         WrongExpiry,
         MissingNumber,
         Smudged,
+
+        // Visa (appended: saves store names, ordinals stay stable anyway)
+        WrongVisaClass,
+        WrongEntries,
+        WrongValidFrom,
+        WrongValidUntil,
+        PastPassportExpiry,
     }
 
     public enum ScoreArea { Photo, Information, Formatting }
@@ -145,9 +152,24 @@ namespace LegitEnough.Sim
                 case Issue.WrongExpression: return 0.15f;
                 case Issue.WrongBackdrop: return 0.08f;
                 case Issue.WrongCover: return 0.1f;
-                case Issue.MissingField: return 0.6f;
+                case Issue.WrongVisaClass: return 0.35f;
+                case Issue.WrongEntries: return 0.08f;
+                case Issue.WrongValidFrom: return 0.4f;
+                case Issue.PastPassportExpiry: return 0.2f;
+                case Issue.WrongValidUntil: return 0.12f;
+                case Issue.MissingField:
+                    if (f.Field == DocField.ValidFrom) return 0.4f;
+                    if (f.Field == DocField.ValidUntil) return 0.12f;
+                    return 0.6f;
+                case Issue.WrongDateFormat:
+                    // Visa dates: a wrong format on the sticker's validity is easy to spot on the day they fly.
+                    if (f.Field == DocField.ValidFrom) return 0.4f;
+                    if (f.Field == DocField.ValidUntil) return 0.12f;
+                    return 0f;
                 case Issue.Misspelled:
                 case Issue.WrongValue:
+                    if (f.Field == DocField.PassportNumber) return 0.3f;
+                    if (f.Field == DocField.Nationality) return 0.6f;
                     if (f.Field == DocField.Surname || f.Field == DocField.GivenNames) return 0.9f;
                     if (f.Field == DocField.DateOfBirth) return 0.7f;
                     if (f.Field == DocField.PlaceOfBirth) return 0.45f;

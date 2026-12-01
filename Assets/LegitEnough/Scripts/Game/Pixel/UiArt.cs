@@ -164,6 +164,8 @@ namespace LegitEnough.Game
         /// <summary>Desktop icons for the shop computer's apps, 18x18.</summary>
         public static PixelBuffer Icon(string app)
         {
+            // The handbook's VISAS tab glyph (14x14) and R.'S BOOK share the icon lookup.
+            if (app == "visa") return VisaTabIcon();
             var b = new PixelBuffer(18, 18);
             int x = 1;
             switch (app)
@@ -197,6 +199,16 @@ namespace LegitEnough.Game
                     b.HLine(x + 9, x + 14, 6, C("#6a6252"));
                     b.HLine(x + 9, x + 13, 8, C("#8a826a"));
                     b.HLine(x + 9, x + 14, 10, C("#8a826a"));
+                    break;
+                case "book":
+                    // R.'s ledger: a dark green cloth cover, a paper edge and a red ribbon.
+                    b.Rect(x + 2, 2, 13, 14, C("#2f4a35"));
+                    b.VLine(x + 2, 2, 15, C("#1f3325"));
+                    b.VLine(x + 14, 3, 15, C("#e8e0c8"));
+                    b.HLine(x + 5, x + 11, 6, C("#c9a24a"));
+                    b.HLine(x + 5, x + 11, 8, C("#c9a24a"));
+                    b.VLine(x + 10, 13, 16, C("#b23a2e"));
+                    PixelFont.Tiny.Draw(b, "R", x + 7, 9, C("#e8e0c8"), false);
                     break;
                 case "news":
                     b.Rect(x + 1, 2, 14, 14, C("#e8e0c8"));
@@ -286,6 +298,150 @@ namespace LegitEnough.Game
             b.Rect(11, 6, 2, 2, gold);
             b.HLine(9, 14, 16, gold);
             b.HLine(10, 13, 17, gold);
+            return b;
+        }
+
+        // ------------------------------------------------------------------ visas
+
+        /// <summary>
+        /// The VISA LICENSE certificate (SHOP at 2x, handbook at 4x): a framed paper with VISA / LICENSE,
+        /// a signature squiggle, a round red ink stamp and a folded corner. 52x36.
+        /// </summary>
+        public static PixelBuffer VisaLicense()
+        {
+            var b = new PixelBuffer(52, 36);
+            var frame = C("#6b4e2e");
+            var paper = C("#efe6cc");
+            var ink = C("#2a241c");
+            var red = C("#b23a2e");
+            b.Rect(1, 1, 51, 35, C("#16120f"));
+            b.Rect(0, 0, 51, 35, frame);
+            b.Rect(2, 2, 47, 31, paper);
+            b.Box(3, 3, 45, 29, C("#d8cba6"));
+            PixelFont.Tiny.Draw(b, "VISA", 6, 6, ink, false);
+            PixelFont.Tiny.Draw(b, "LICENSE", 6, 13, ink, false);
+            b.HLine(6, 30, 20, C("#c9bda2"));
+            // Signature squiggle.
+            int[] sig = { 0, -1, -2, -1, 0, 1, 1, 0, -1, -2, -1, 0, 1, 0, -1, 0 };
+            for (int i = 0; i < sig.Length; i++) b.Set(7 + i, 25 + sig[i], C("#23407a"));
+            b.HLine(23, 28, 25, C("#23407a"));
+            // Round red ink stamp, 12 px ring, dithered where the ink ran thin.
+            b.Ring(39f, 22f, 6f, 6f, red);
+            b.Ring(39f, 22f, 4f, 4f, red);
+            b.Set(39, 22, red);
+            b.Set(38, 21, red);
+            b.Set(40, 23, red);
+            var r = new PixelRandom(52);
+            for (int y = 15; y < 30; y++)
+                for (int x = 32; x < 47; x++)
+                {
+                    int i = y * b.W + x;
+                    if (b.Px[i].Equals(red) && r.Next() < 0.18f) b.Px[i] = paper;
+                }
+            // Folded corner, top right.
+            b.Rect(43, 2, 6, 6, C("#d6caa8"));
+            b.Line(43, 2, 48, 7, C("#b8ad92"));
+            for (int y = 2; y < 8; y++)
+                for (int x = 43; x < 49; x++)
+                    if (x - 43 > y - 2) b.Set(x, y, frame);
+            return b;
+        }
+
+        /// <summary>
+        /// A visa sticker's seal: a rosette of alternating dots (r = 9) in the destination flag's main
+        /// colour, an inner ring, a five-point star in the middle and a darker drop shadow. 20x20.
+        /// </summary>
+        public static PixelBuffer VisaSeal(string countryId)
+        {
+            var main = SealColour(countryId);
+            var dark = Pal.Mul(main, 0.6f);
+            var art = new PixelBuffer(20, 20);
+            for (int i = 0; i < 24; i++)
+            {
+                float a = i * Mathf.PI * 2f / 24f;
+                int x = Mathf.RoundToInt(9.5f + Mathf.Cos(a) * 8.5f);
+                int y = Mathf.RoundToInt(9.5f + Mathf.Sin(a) * 8.5f);
+                art.Set(x, y, (i & 1) == 0 ? main : Pal.Mix(main, C("#ffffff"), 0.35f));
+            }
+            art.Ring(9.5f, 9.5f, 6f, 6f, main);
+            // Five-point star.
+            var star = Pal.Mix(main, C("#16120f"), 0.25f);
+            art.Set(9, 6, star);
+            art.Set(10, 6, star);
+            art.HLine(7, 12, 8, star);
+            art.HLine(8, 11, 9, star);
+            art.HLine(8, 11, 10, star);
+            art.Set(8, 11, star);
+            art.Set(11, 11, star);
+            art.Set(7, 12, star);
+            art.Set(12, 12, star);
+            var b = new PixelBuffer(20, 20);
+            for (int y = 0; y < 19; y++)
+                for (int x = 0; x < 19; x++)
+                    if (art.Px[y * 20 + x].a > 0) b.Set(x + 1, y + 1, dark);
+            b.Blit(art, 0, 0);
+            return b;
+        }
+
+        static Color32 SealColour(string id) => id switch
+        {
+            Countries.France => C("#2a4a9a"),
+            Countries.Germany => C("#c83a2a"),
+            Countries.UnitedKingdom => C("#2a3a7a"),
+            Countries.UnitedStates => C("#c83a3a"),
+            Countries.Japan => C("#c83a3a"),
+            Countries.Emirates => C("#3a8a4a"),
+            _ => C("#6a5a8a"),
+        };
+
+        /// <summary>
+        /// A rubber entry stamp for a passport page: a rounded rectangle in faded violet or green, a tiny
+        /// "IN" with an arrow and a date-ish dash row, the ink thin in places. Stamped crooked with a pixel
+        /// shear (never rotated). 36x24.
+        /// </summary>
+        public static PixelBuffer EntryStamp(int seed)
+        {
+            var r = new PixelRandom(seed * 7919 + 13);
+            var ink = (seed & 1) == 0 ? C("#5b4a8a") : C("#3f6b4a");
+            var s = new PixelBuffer(36, 24);
+            // Rounded corners: the box without its four corner pixels.
+            s.Box(3, 4, 30, 16, ink);
+            s.Box(4, 5, 28, 14, ink);
+            s.Set(3, 4, Pal.Clear);
+            s.Set(32, 4, Pal.Clear);
+            s.Set(3, 19, Pal.Clear);
+            s.Set(32, 19, Pal.Clear);
+            PixelFont.Tiny.Draw(s, "IN", 7, 8, ink, false);
+            // Arrow.
+            s.HLine(17, 23, 10, ink);
+            s.Set(22, 9, ink);
+            s.Set(22, 11, ink);
+            s.Set(21, 8, ink);
+            s.Set(21, 12, ink);
+            // A date-ish dash row.
+            for (int x = 7; x < 29; x += 3) s.HLine(x, x + 1, 15, ink);
+            for (int i = 0; i < s.Px.Length; i++)
+                if (s.Px[i].a > 0 && r.Next() < 0.16f) s.Px[i] = Pal.A(ink, 0.45f);
+            return Shear(s, r.Next() < 0.5f ? 0.15f : -0.15f);
+        }
+
+        /// <summary>The handbook's VISAS tab glyph: a sticker with a red top stripe and a peeling corner. 14x14.</summary>
+        public static PixelBuffer VisaTabIcon()
+        {
+            var b = new PixelBuffer(14, 14);
+            var paper = C("#f3eedf");
+            b.Rect(1, 2, 12, 10, paper);
+            b.HLine(1, 12, 2, C("#b23a2e"));
+            b.HLine(1, 12, 3, C("#b23a2e"));
+            b.Rect(2, 5, 3, 4, C("#b8c4cc"));
+            b.HLine(6, 11, 5, C("#9a927c"));
+            b.HLine(6, 10, 7, C("#9a927c"));
+            // Peeling corner, bottom right.
+            b.Set(12, 11, Pal.Clear);
+            b.Set(11, 11, C("#cfc6ae"));
+            b.Set(12, 10, C("#cfc6ae"));
+            b.Set(11, 10, C("#fffaf0"));
+            b.Outline(C("#16120f"));
             return b;
         }
 

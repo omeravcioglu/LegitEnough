@@ -63,7 +63,7 @@ namespace LegitEnough.Steam
         public void Tick()
         {
             if (!SteamBoot.IsUp) return;
-            SteamAPI.RunCallbacks();
+            SteamBoot.Pump();
             if (!_synced) TrySync();
         }
 

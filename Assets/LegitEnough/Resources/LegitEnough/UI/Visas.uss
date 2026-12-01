@@ -1,0 +1,189 @@
+/* =====================================================================
+   LEGIT ENOUGH - visas (full game): the visa sticker (VisaPageView), the
+   customer's own passport (HostPassportView), the sticker in their passport
+   (PassportView), the client sheet's TRIP block, the editor's visa form, the
+   SHOP's LICENSES row and the handbook's VISAS tab and PASSPORT/VISA toggle.
+   Font sizes are multiples of 12 (12 / 24 / 36). No USS rotation anywhere.
+   Main.uss stays untouched: everything here is a new class or a compound
+   selector on an existing one. Larger text (le-root--legible) is in Legible.uss.
+   ===================================================================== */
+
+/* ---------------------------------------------------------------- the visa sticker */
+
+.le-visapage {
+    width: 720px;
+    height: 460px;
+    border-width: 3px;
+    border-color: rgba(40, 30, 20, 0.35);
+    border-radius: 10px;
+    padding: 12px 16px 10px 16px;
+    overflow: hidden;
+    background-color: #e8e4da;
+}
+.le-visapage__pattern { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.le-visapage__head { flex-direction: row; align-items: center; margin-bottom: 10px; }
+.le-visapage__visa {
+    -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp");
+    font-size: 36px;
+    color: #8a2a2a;
+    margin: 0 14px 0 0;
+    padding: 0;
+}
+.le-visapage__titles { flex-grow: 1; flex-shrink: 1; }
+.le-visapage__header { -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp"); color: #2b3550; font-size: 24px; margin: 0; padding: 0; }
+.le-visapage__subrow { flex-direction: row; align-items: center; }
+.le-visapage__sub { color: #4d5670; font-size: 24px; margin: 0; padding: 0; flex-grow: 1; flex-shrink: 1; }
+.le-visapage__class {
+    -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp");
+    color: #7a2a2a;
+    font-size: 24px;
+    border-width: 3px;
+    border-color: #7a2a2a;
+    border-radius: 6px;
+    padding: 0 8px 2px 8px;
+    margin-left: 8px;
+    flex-shrink: 0;
+}
+.le-visapage__body { flex-direction: row; flex-grow: 1; }
+.le-visapage__photo {
+    width: 144px;
+    height: 180px;
+    background-color: rgba(0, 0, 0, 0.08);
+    border-width: 2px;
+    border-color: rgba(0, 0, 0, 0.35);
+    margin-right: 16px;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.le-visapage__portrait { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.le-visapage__nophoto { color: rgba(0, 0, 0, 0.4); font-size: 24px; -unity-text-align: middle-center; }
+.le-visapage__fields { flex-grow: 1; flex-shrink: 1; flex-direction: row; flex-wrap: wrap; align-content: flex-start; }
+.le-visapage__field { width: 50%; margin-bottom: 4px; }
+.le-visapage__label, .le-visapage__value { margin: 0; padding: 0; }
+.le-visapage__label { color: #5c6478; font-size: 12px; }
+.le-visapage__value { color: #15182a; font-size: 24px; }
+.le-visapage__code { height: 24px; margin-top: 4px; margin-right: 80px; }
+.le-visapage__seal { position: absolute; right: 14px; bottom: 10px; width: 60px; height: 60px; }
+.le-visapage__smudge {
+    position: absolute;
+    left: 28%;
+    top: 46%;
+    width: 58%;
+    height: 24px;
+    background-color: rgba(10, 10, 20, 0.7);
+    border-radius: 12px;
+}
+
+/* In the editor preview (the 470px column). */
+.le-os-preview > .le-visapage { width: 466px; height: 380px; margin: 8px 0; padding: 10px 12px 8px 12px; }
+.le-os-preview .le-visapage__photo { width: 116px; height: 145px; margin-right: 10px; }
+.le-os-preview .le-visapage__visa { font-size: 24px; margin-right: 10px; }
+/* The header gets the whole width beside VISA; the class stamp sits under it (the sub line is in the large copies). */
+.le-os-preview .le-visapage__sub { display: none; }
+.le-os-preview .le-visapage__class { margin: 2px 0 0 0; }
+.le-os-preview .le-visapage__seal { right: 8px; bottom: 6px; }
+.le-os-preview .le-visapage__code { margin-right: 66px; }
+
+/* In the print menu and in their passport. */
+.le-visapage.le-visapage--large { width: 760px; height: 486px; margin: 16px 0; align-self: center; }
+.le-visapage--large .le-visapage__photo { width: 168px; height: 210px; }
+.le-visapage.le-visapage--book { width: 720px; height: 460px; }
+
+/* ---------------------------------------------------------------- their passport */
+
+.le-hostpass {
+    width: 560px;
+    background-color: #efe8d4;
+    border-width: 4px;
+    border-color: rgba(0, 0, 0, 0.35);
+    border-radius: 6px;
+    padding: 16px 18px;
+}
+.le-hostpass__head { flex-direction: row; align-items: flex-end; justify-content: space-between; margin-bottom: 14px; border-bottom-width: 3px; border-color: #b8ad92; padding-bottom: 6px; }
+.le-hostpass__title { -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp"); color: #2b3550; font-size: 36px; margin: 0; padding: 0; }
+.le-hostpass__country { -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp"); color: #5a5146; font-size: 24px; margin: 0; padding: 0; }
+.le-hostpass__body { flex-direction: row; }
+.le-hostpass__photo {
+    width: 168px;
+    height: 216px;
+    background-color: rgba(0, 0, 0, 0.08);
+    border-width: 2px;
+    border-color: rgba(0, 0, 0, 0.35);
+    margin-right: 16px;
+    flex-shrink: 0;
+}
+.le-hostpass__face { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.le-hostpass__fields { flex-grow: 1; flex-shrink: 1; }
+.le-hostpass__field { margin-bottom: 8px; }
+.le-hostpass__label, .le-hostpass__value { margin: 0; padding: 0; }
+.le-hostpass__label { color: #6a6252; font-size: 24px; }
+.le-hostpass__value { color: #15182a; font-size: 24px; }
+.le-hostpass__tag { -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp"); color: var(--le-red); font-size: 24px; margin-bottom: 8px; }
+.le-hostpass--ours { background-color: #2a241c; padding: 12px; }
+.le-hostpass--ours > .le-datapage { width: 100%; }
+.le-hostpass.le-hostpass--book { width: 100%; border-width: 0; background-color: rgba(0, 0, 0, 0); padding: 0; }
+.le-hostpass--book.le-hostpass--ours { background-color: rgba(0, 0, 0, 0); }
+
+/* ---------------------------------------------------------------- the passport, open at the sticker */
+
+.le-passport__leaf {
+    height: 640px;
+    background-color: #efe8d4;
+    border-width: 4px;
+    border-color: rgba(0, 0, 0, 0.45);
+    padding: 20px 22px;
+}
+.le-passport__leaf--left { width: 600px; border-left-width: 14px; border-right-width: 2px; }
+.le-passport__leaf--right { width: 780px; border-left-width: 2px; justify-content: flex-end; align-items: center; }
+.le-passport__leaf-title { -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp"); color: #5a5146; font-size: 24px; margin-bottom: 14px; }
+.le-passport__stamps { position: absolute; left: 24px; top: 18px; right: 24px; height: 120px; flex-direction: row; }
+.le-passport__stamp { margin-right: 40px; }
+.le-passport__stamp--1 { margin-top: 26px; }
+
+/* ---------------------------------------------------------------- client sheet: trip and their passport */
+
+.le-slip--visa .le-slip__row { margin-bottom: 6px; }
+.le-slip--visa .le-slip__lines { margin-bottom: 12px; }
+.le-slip--visa .le-slip__hand { font-size: 24px; }
+.le-slip__section { -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp"); color: var(--le-ink); font-size: 24px; margin: 4px 0 6px 0; }
+.le-slip__trip { margin-bottom: 12px; }
+.le-slip__passport { background-color: var(--le-paper-2); padding: 8px 16px; margin-bottom: 12px; border-left-width: 6px; border-color: #23407a; }
+.le-slip--pinned .le-slip__section { font-size: 24px; }
+/* The pinned visa sheet: nothing squeezes (rows would overlap), tighter spacing instead. */
+.le-slip--pinned.le-slip--visa { padding: 12px 16px; }
+.le-slip--pinned.le-slip--visa > * { flex-shrink: 0; }
+.le-slip--pinned.le-slip--visa .le-slip__row { flex-shrink: 0; margin-bottom: 2px; flex-direction: row; flex-wrap: wrap; align-items: flex-end; }
+.le-slip--pinned.le-slip--visa .le-slip__label { width: auto; margin-right: 8px; }
+.le-slip--pinned.le-slip--visa .le-slip__hand { flex-grow: 0; }
+.le-slip--pinned.le-slip--visa .le-slip__order { margin-bottom: 6px; }
+.le-slip--pinned.le-slip--visa .le-slip__aside { display: none; }
+.le-slip--pinned.le-slip--visa .le-slip__lines { margin-bottom: 6px; }
+.le-slip--pinned.le-slip--visa .le-slip__passport { padding: 4px 8px; margin-bottom: 6px; }
+.le-slip--pinned.le-slip--visa .le-slip__job { padding: 6px 8px; margin-bottom: 0; }
+
+/* ---------------------------------------------------------------- the editor and the SHOP */
+
+.le-visa-none { color: #7a7262; }
+.le-os-shoprow--license .le-os-shoppics { width: auto; margin-right: 18px; }
+
+/* ---------------------------------------------------------------- handbook */
+
+.le-tab__visa { margin-right: 8px; }
+.le-hb-doc { margin: 0 0 12px 0; }
+.le-btn.le-hb-doc__btn {
+    -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp");
+    font-size: 24px;
+    min-width: 160px;
+    margin: 0 12px 0 0;
+    background-color: #d8cfb2;
+    color: #2a2420;
+    border-color: #6a5f4c;
+}
+.le-btn.le-hb-doc__btn--on { background-color: #f4ecd8; border-color: var(--le-red); color: #1d1a16; }
+.le-hb-visa__license { margin: 4px 0 18px 0; }
+.le-hb-visa__list { margin: 0 0 12px 0; }
+.le-hb-visa__row { align-items: center; margin-bottom: 8px; border-bottom-width: 2px; border-color: #c9d2d6; padding-bottom: 6px; }
+.le-hb-visa__flag { margin-right: 12px; }
+.le-hb-visa__name { width: 250px; }
+.le-hb-visa__state { color: #8a2a2a; }
+.le-hb-visa__state--owned { color: #3f6b4a; }

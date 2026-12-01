@@ -29,6 +29,11 @@ namespace LegitEnoughCI
     /// title and the pause menu, every unlock banner on the way (held under any screen but the shop
     /// floor and the computer, quiet on the coached Day 1, clear of R.'s note and the monitor bezel)
     /// and the demo-end line (see WatchAch).
+    /// LE_SMOKE_EDITION=full (unity-smoke.ps1 -Edition full) plays the FULL edition instead: title,
+    /// the NEW BUSINESS card, R.'s guided Day 1 with Samir's job, the night autosave, a quit and relaunch,
+    /// CONTINUE with the day, cash and save text restored, Day 2's morning save, then the campaign: the
+    /// Sunday collection, R.'S BOOK, one of Varga's people, a raid, THE KEYS and endless, and EVICTED in a
+    /// second session (see BuildFullScript).
     /// Run: Unity -batchmode -projectPath COPY -executeMethod LegitEnoughCI.SmokeTest.Run
     /// </summary>
     public static class SmokeTest
@@ -106,6 +111,17 @@ namespace LegitEnoughCI
         static readonly HashSet<string> AchReported = new HashSet<string>();
         static string _achBad;
         static int _achBadFrame;
+        // The FULL-edition variant (LE_SMOKE_EDITION=full, see BuildFullScript): its save folder,
+        // the relaunch in progress, and what the night save held.
+        static bool _full;
+        static string _saveDir;
+        static bool _relaunch;
+        static int _savedCash;
+        static float _savedRep;
+        static float _savedHeat;
+        static int _savedOrders;
+        static string _savedText;
+        static readonly DateTime SaveCheckTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
         static GameRoot G => GameRoot.Instance;
         static GameSession S => G.Session;
@@ -184,11 +200,24 @@ namespace LegitEnoughCI
             File.WriteAllText(Path.Combine(_out, "log.txt"), "smoke test start " + DateTime.Now + "\n");
             Application.logMessageReceived += OnLog;
             EditorApplication.playModeStateChanged += OnPlayMode;
-            // The player build is the demo; say so explicitly in case the default ever changes.
-            GameRoot.DemoBuild = true;
+            // LE_SMOKE_EDITION=full (unity-smoke.ps1 -Edition full) runs the FULL game's script instead.
+            _full = string.Equals(Environment.GetEnvironmentVariable("LE_SMOKE_EDITION"), "full", StringComparison.OrdinalIgnoreCase);
+            File.AppendAllText(Path.Combine(_out, "log.txt"), "edition: " + (_full ? "full" : "demo") + "\n");
+            // Say which edition explicitly: the Editor and this copy compile without LE_FULL (DemoBuild = true).
+            GameRoot.DemoBuild = !_full;
             // Batch runs hide the achievement banners (trailer, store shots): this run checks them.
             AchievementToasts.ShowInBatch = true;
-            BuildScript();
+            if (_full)
+            {
+                // Batch runs never save unless a harness opts in: this one saves into its own output
+                // folder (never the player's Saves folder, never slot1).
+                _saveDir = Path.Combine(_out, "saves");
+                if (Directory.Exists(_saveDir)) Directory.Delete(_saveDir, true);
+                SaveSystem.BatchDirectory = _saveDir;
+                SaveSystem.Slot = "smoke";
+                BuildFullScript();
+            }
+            else BuildScript();
             // Keep this static driver alive across entering play mode (throwaway copy only).
             EditorSettings.enterPlayModeOptionsEnabled = true;
             EditorSettings.enterPlayModeOptions = EnterPlayModeOptions.DisableDomainReload;
@@ -205,16 +234,33 @@ namespace LegitEnoughCI
             }
             // A missing music file is only a warning in the game; here it's a failure.
             else if (type == LogType.Warning && msg.Contains("LegitEnough: music")) Errors.Add("MUSIC: " + msg);
+            // So is a save that fails, doesn't round-trip or can't be loaded (full game).
+            else if (type == LogType.Warning && _full && msg.StartsWith("LEGIT ENOUGH:") &&
+                     (msg.Contains("round-trip") || msg.Contains("save failed") || msg.Contains("autosave") || msg.Contains("could not load") || msg.Contains("backup")))
+                Errors.Add("SAVE: " + msg);
         }
 
         static void OnPlayMode(PlayModeStateChange s)
         {
             if (s == PlayModeStateChange.EnteredPlayMode)
             {
-                _index = 0;
+                // A relaunch (the full script quits play mode and starts it again) carries on with
+                // the step after the one that quit; a first start begins at the top.
+                if (_relaunch)
+                {
+                    _relaunch = false;
+                    _index++;
+                    Note("relaunched: play mode entered again");
+                }
+                else _index = 0;
                 _phase = 0;
                 _phaseStart = EditorApplication.timeSinceStartup;
                 EditorApplication.update += Drive;
+            }
+            else if (s == PlayModeStateChange.EnteredEditMode && _relaunch)
+            {
+                Note("quit: play mode ended (OnApplicationQuit ran), starting it again");
+                EditorApplication.delayCall += () => EditorApplication.isPlaying = true;
             }
         }
 
@@ -404,7 +450,8 @@ namespace LegitEnoughCI
             var soon = S.Now.AddMinutes(1);
             foreach (var a in S.Director.Upcoming.ToArray())
             {
-                if (a.Kind != ArrivalKind.Story || a.CustomerId == _busyId || a.CustomerId == DemoCast.KenjiId || a.At > soon) continue;
+                // The full game's walk-ins are held too (the demo's Day 2 has only story visitors).
+                if ((a.Kind != ArrivalKind.Story && !_full) || a.CustomerId == _busyId || a.CustomerId == DemoCast.KenjiId || a.At > soon) continue;
                 var at = S.Now.AddMinutes(15);
                 Note($"hold: customer {a.CustomerId} due {a.At.Clock} moved to {at.Clock} (busy with {_busyId})");
                 S.Director.Reschedule(a, at);
@@ -429,8 +476,9 @@ namespace LegitEnoughCI
             Check(v.Request != null && v.Request.CountryId == Countries.Japan, "Kenji wants Japan");
             Check(ChoiceIds(v) == GameSession.ChoiceIds.Decline, "Japan: the decline line only, got " + ChoiceIds(v));
             // The sim's toast gets the demo's wishlist line added once (never twice).
-            Check(ToastIs("Japan is in the full game. Wishlist us on Steam!"), "the Japan teaser toast with one wishlist line");
-            Check(!ToastsSeen.Any(t => t.Contains("Steam! Wishlist") || t.Contains("Steam!  Wishlist")), "no doubled wishlist line");
+            Check(ToastIs("Japan is in the full game." + StoreLinks.ToastTail), "the Japan teaser toast with one store line");
+            string tail = StoreLinks.ToastTail.Trim();
+            Check(!ToastsSeen.Any(t => t.IndexOf(tail, StringComparison.Ordinal) != t.LastIndexOf(tail, StringComparison.Ordinal)), "no doubled store line");
             Shot(_kenjiShot);
             S.Choose(v.Id, GameSession.ChoiceIds.Decline);
         }
@@ -511,7 +559,11 @@ namespace LegitEnoughCI
 
         static void Shot(string name)
         {
-            if (_rt == null) return;
+            if (_rt == null)
+            {
+                Check(false, "no render texture for the picture " + name);
+                return;
+            }
             var tex = ReadBack(_rt);
             File.WriteAllBytes(Path.Combine(_out, name + _shotSuffix + ".png"), tex.EncodeToPNG());
             UnityEngine.Object.DestroyImmediate(tex);
@@ -553,7 +605,8 @@ namespace LegitEnoughCI
 
         static void SetTarget(Vector2Int size)
         {
-            if (!AspectRts.TryGetValue(size, out var rt))
+            // A relaunch (the full run leaves play mode) destroys the textures made before it: make them again.
+            if (!AspectRts.TryGetValue(size, out var rt) || rt == null)
             {
                 rt = new RenderTexture(size.x, size.y, 24, RenderTextureFormat.ARGB32);
                 rt.Create();
@@ -1565,19 +1618,19 @@ namespace LegitEnoughCI
                 Click("hit-crt");
                 G.Find<ComputerView>()?.OpenEditor(order().Id);
             }, $"{tag}_editor_template", () => true);
-            if (tutorial)
+            if (tutorial && !_full)
             {
-                // Day 1 is where the editor's FULL GAME locks show first.
+                // The demo's Day 1 is where the editor's FULL GAME locks show first (the full game has none).
                 Add($"{tag} editor locks", () =>
                 {
                     Names("editor-template", "tpl-FR", "tpl-TR", "tpl-JP", "tpl-IR", "editor-visa", "editor-format", "editor-data", "editor-photo", "editor-print");
                     Submit("tpl-JP");
-                    Check(ToastIs("Japan is in the full game. Wishlist us on Steam!"), "locked template toast");
+                    Check(ToastIs("Japan is in the full game." + StoreLinks.ToastTail), "locked template toast");
                 }, $"{tag}_editor_locked_template");
                 Add($"{tag} editor visa", () =>
                 {
                     Submit("editor-visa");
-                    Check(ToastIs("Visas are in the full game. Wishlist us on Steam!"), "locked VISA toast");
+                    Check(ToastIs("Visas are in the full game." + StoreLinks.ToastTail), "locked VISA toast");
                 }, $"{tag}_editor_locked_visa", null, 1.6f);
             }
             Add($"{tag} template", () =>
@@ -1955,8 +2008,30 @@ namespace LegitEnoughCI
             {
                 _wishlistOpens = StoreLinks.OpenCount;
                 Submit("title-wishlist");
-                Check(StoreLinks.OpenCount == _wishlistOpens + 1, "WISHLIST ON STEAM opens the store page");
+                Check(StoreLinks.OpenCount == _wishlistOpens + 1, StoreLinks.Button + " opens the store page");
+                Check((G.Stage.Q("title-wishlist") as Button)?.text == "WISHLIST ON STEAM", "before the launch flip the store button says WISHLIST ON STEAM");
             }, null);
+            // The demo 1.0.0 launch update is one flip (StoreLinks.FullGameOut): a fresh title and a locked
+            // nudge follow it, then it goes back. No picture, so the demo's numbered shots stay as they were.
+            Add("launch flip", () =>
+            {
+                StoreLinks.FullGameOut = true;
+                var flipped = G.Open(new TitleView(G));
+                var b = flipped.Root.Q<Button>("title-wishlist");
+                Check(b != null && b.text == "GET THE FULL GAME", $"after the flip the title says GET THE FULL GAME, got \"{b?.text}\"");
+                // FullGameLocks is internal to the game assembly: the computer's own nudge, by reflection.
+                var nudge = typeof(StoreLinks).Assembly.GetType("LegitEnough.Game.FullGameLocks")?.GetMethod("Nudge");
+                Check(nudge != null, "FullGameLocks.Nudge found");
+                nudge?.Invoke(null, new object[] { G, "Japan is" });
+                Check(ToastIs("Japan is in the full game. Get it on Steam!"), "after the flip a locked nudge ends with \" Get it on Steam!\"");
+                Check(StoreLinks.OpenedNote.Contains("See you in the shop") && StoreLinks.CreditsThanks.Contains("out now"), "after the flip the demo end note and the credits line change too");
+                G.CloseOverlay(flipped);
+                StoreLinks.FullGameOut = false;
+                // Leave the run as it was: the first title keeps its night-time shop, the nudge toast goes.
+                G.Shop.Renderer.TitleMood = true;
+                G.Toasts.Tick(10f);
+                Check(StoreLinks.Button == "WISHLIST ON STEAM" && StoreLinks.ToastTail == " Wishlist us on Steam!", "the flip went back");
+            }, null, null, 0.1f);
             // GameRoot never shows the splash in batch mode: open it by hand and let it run out.
             Add("splash", () => G.Open(new SplashView(G)), "splash_a", null, 0.1f);
             Add("splash b", null, "splash_b", null, 0.45f);
@@ -2151,7 +2226,7 @@ namespace LegitEnoughCI
             Add("handbook korea tab", () =>
             {
                 Click("handbook-tab-KR");
-                Check(ToastIs("South Korea is in the full game.") || ToastIs("South Korea is in the full game. Wishlist us on Steam!"), "FULL GAME tab toast");
+                Check(ToastIs("South Korea is in the full game.") || ToastIs("South Korea is in the full game." + StoreLinks.ToastTail), "FULL GAME tab toast");
             }, "handbook_korea_tab_toast");
             Add("handbook visas", () =>
             {
@@ -2421,6 +2496,614 @@ namespace LegitEnoughCI
                     foreach (var kind in new[] { "note", "toast", "hint" })
                         Check(AspectSeen.Contains($"{kind} @ {size.x}x{size.y}"), $"the aspect pass saw a {kind} at {size.x}x{size.y}");
             }, "title_again", () => G.Top is TitleView, 1f);
+        }
+
+        // ------------------------------------------------------------------ the FULL game (LE_SMOKE_EDITION=full)
+
+        /// <summary>Anyone in the shop who isn't <paramref name="customerId"/> is turned away (full-game walk-ins).</summary>
+        static bool ShopClearFor(int customerId)
+        {
+            bool clear = true;
+            foreach (var v in S.Visits.ToArray())
+            {
+                if (v.Phase == VisitPhase.Gone || v.Customer.Id == customerId) continue;
+                clear = false;
+                if (v.Phase == VisitPhase.Choosing && v.Choices.Exists(c => c.Id == GameSession.ChoiceIds.Decline))
+                {
+                    Note($"walk-in {v.Customer.FirstName} ({v.Request?.CountryId}): declined");
+                    S.Choose(v.Id, GameSession.ChoiceIds.Decline);
+                }
+            }
+            return clear;
+        }
+
+        /// <summary>
+        /// The FULL edition (GameRoot.DemoBuild = false, as the LE_FULL player build has it), saving
+        /// into the run's own folder (SaveSystem.BatchDirectory = OUT/saves, slot "smoke"): the full
+        /// title with no save (no CONTINUE, no WISHLIST, the real version, credits + LICENSES),
+        /// ACHIEVEMENTS (the full game's book), the NEW BUSINESS card (WITH NOTES, STANDARD), R.'s guided
+        /// Day 1 (no morning save: the coach isn't saved) with Samir's France job done for real through
+        /// the demo's coached helpers (camera, crop, editor, print, the jam, bind, hand over, cash),
+        /// closing early, the night autosave, then a quit: play mode ends (OnApplicationQuit saves again)
+        /// and starts again, as a relaunch. The fresh title shows CONTINUE and the campaign's two lines;
+        /// CONTINUE opens the Day-1 night report with the same day, cash, reputation, heat, orders and the
+        /// same save text; NEXT DAY autosaves Day 2's morning; the pause menu has SAVE &amp; QUIT.
+        /// Then the campaign (CampaignLegs): a skip to Sunday and R.'s collection on the report, R.'S BOOK
+        /// on the computer, one of Varga's people (accept, the reveal, PAY), a raid (three hot nights) and
+        /// SIT IT OUT, a skip to day 42, SUNDAY NIGHT, THE KEYS and KEEP THE SHOP OPEN, and a second
+        /// session that ends EVICTED (the title then has no CONTINUE). The new screens get aspect passes.
+        /// </summary>
+        static void BuildFullScript()
+        {
+            Add("boot", () =>
+            {
+                var doc = G.GetComponentInChildren<UIDocument>();
+                _rt = new RenderTexture(1920, 1080, 24, RenderTextureFormat.ARGB32);
+                _rt.Create();
+                doc.panelSettings.targetTexture = _rt;
+            }, null, () => G != null && G.Session != null && G.GetComponentInChildren<UIDocument>() != null, 1f);
+
+            // ---------------- the full title, no save yet
+            Add("full title", () =>
+            {
+                Check(!S.IsDemo, "the boot session is the full game");
+                Check(SaveSystem.Enabled && Path.GetFullPath(SaveSystem.Directory) == Path.GetFullPath(_saveDir), "saves go to the run's own folder: " + SaveSystem.Directory);
+                Check(!SaveSystem.HasSave(), "no save before NEW BUSINESS");
+                Names("title-play", "title-settings", "title-achievements", "title-credits", "title-quit", "title-version", "title-save");
+                Check(G.Stage.Q("title-continue") == null, "no CONTINUE without a save");
+                Check(G.Stage.Q("title-wishlist") == null, "no WISHLIST on the full title");
+                Check((G.Stage.Q("title-play") as Button)?.text.Contains("NEW BUSINESS") == true, "the first button is NEW BUSINESS");
+                var version = G.Stage.Q<Label>("title-version");
+                Check(version != null && version.text == "v" + Application.version, $"the real version: \"{version?.text}\" (v{Application.version})");
+                Check(!HasText(G.Top.Root, "DEMO") && !HasText(G.Top.Root, "No saves yet") && !HasText(G.Top.Root, "v0.2"), "no DEMO or placeholder text on the full title");
+                Note("title save line: " + G.Stage.Q<Label>("title-save")?.text);
+                Check(G.Stage.Q(className: "le-toasts")?.resolvedStyle.visibility == Visibility.Hidden, "no toasts over the title");
+                MusicIs(MusicCue.Title, "on the full title");
+            }, "full_title", () => G.Top is TitleView, 1.2f);
+            Add("full achievements", () =>
+            {
+                Submit("title-achievements");
+                Check(G.Top is AchievementsView, "ACHIEVEMENTS opened from the full title");
+                Check(Book != null && !Book.Demo, "the achievements book is the full game's");
+                Check(G.Achievements?.Backend is MemoryAchievementBackend, $"batch runs keep achievements in memory (got {G.Achievements?.Backend?.Name})");
+                Note($"full achievements count: \"{G.Stage.Q<Label>("ach-count")?.text}\"");
+                int cells = 0, locked = 0;
+                foreach (var d in AchievementCatalog.All)
+                {
+                    var cell = G.Stage.Q("ach-cell-" + d.Id);
+                    if (cell == null) continue;
+                    cells++;
+                    if (cell.ClassListContains("le-ach__cell--fullgame")) locked++;
+                }
+                Check(cells == AchievementCatalog.All.Count, $"a cell for every achievement ({cells} of {AchievementCatalog.All.Count})");
+                Check(locked == 0, $"no FULL GAME locks in the full game (got {locked})");
+                Check(G.Stage.Q("ach-detail-wishlist") == null || !Shown(G.Stage.Q("ach-detail-wishlist")), "no WISHLIST in the full game's achievements");
+            }, "full_achievements", () => G.Top is TitleView);
+            Add("full achievements back", () =>
+            {
+                Submit("ach-back");
+                Check(G.Top is TitleView, "BACK returns to the title");
+            }, null);
+            Add("full credits", () =>
+            {
+                Submit("title-credits");
+                var card = G.Stage.Q("title-credits-card");
+                Check(HasText(card, "McHunter Studio"), "credits name the studio");
+                Check(HasText(card, "Steamworks.NET"), "credits name Steamworks.NET");
+                Check(!HasText(card, "Wishlist"), "no wishlist line in the full game's credits");
+            }, "full_credits");
+            Add("full licenses", () =>
+            {
+                Submit("title-licenses");
+                var card = G.Stage.Q("title-licenses-card");
+                Check(card != null && HasText(card, "Riley Labrecque") && HasText(card, "Permission is hereby granted"), "LICENSES shows the Steamworks.NET MIT text");
+            }, "full_licenses");
+            Add("full credits close", () =>
+            {
+                G.Top.OnEscape();
+                Check(G.Stage.Q("title-licenses-card") == null && G.Stage.Q("title-credits-card") != null, "ESC closes the licenses first");
+                G.Top.OnEscape();
+                Check(G.Stage.Q("title-credits-card") == null && G.Top is TitleView, "then the credits; the title stays");
+            }, null);
+
+            // ---------------- NEW BUSINESS: the card, then R.'s guided Day 1
+            Add("full new business", () =>
+            {
+                var backdrop = S;
+                Submit("title-play");
+                Check(G.Top is NewBusinessView, "NEW BUSINESS opens the NEW BUSINESS card");
+                Check(S == backdrop, "the card starts nothing yet");
+                Names("newbiz-card", "newbiz-tutorial", "newbiz-quick", "newbiz-standard", "newbiz-easy", "newbiz-open", "newbiz-back");
+                Check(Primary("newbiz-open"), "OPEN THE SHOP is the primary button");
+                // Batch runs never read or write the prefs: the defaults are WITH NOTES and STANDARD.
+                Check(On("newbiz-tutorial") && !On("newbiz-quick"), "WITH NOTES is picked by default");
+                Check(On("newbiz-standard") && !On("newbiz-easy"), "STANDARD is picked by default");
+                Check(G.Stage.Q("newbiz-demo") == null, "no \"Played the demo?\" line in a batch run");
+                Check(G.MenuUp, "the card counts as a menu (no day cards, no toasts)");
+                Note("newbiz: " + G.Stage.Q<Label>("newbiz-notes-help")?.text + " / " + G.Stage.Q<Label>("newbiz-book-help")?.text);
+            }, "full_newbiz_card", () => G.Top is TitleView);
+            AspectPass("newbiz-open");
+            Add("full newbiz easy", () =>
+            {
+                Submit("newbiz-easy");
+                Check(On("newbiz-easy") && !On("newbiz-standard"), "EASY picks EASY");
+                Check(G.Stage.Q<Label>("newbiz-book-help")?.text.Contains("Half the book") == true, "EASY says what it changes");
+                Submit("newbiz-quick");
+                Check(On("newbiz-quick") && G.Stage.Q<Label>("newbiz-notes-help")?.text.Contains("hint line") == true, "JUST OPEN UP says the hint line stays");
+            }, "full_newbiz_easy");
+            Add("full newbiz back", () =>
+            {
+                Submit("newbiz-back");
+                Check(G.Top is TitleView && G.Top.Root.visible, "BACK returns to the title, shown again");
+                Submit("title-play");
+                Check(G.Top is NewBusinessView, "the card opens again");
+                Submit("newbiz-tutorial");
+                Submit("newbiz-standard");
+                Check(On("newbiz-tutorial") && On("newbiz-standard"), "WITH NOTES and STANDARD picked");
+            }, null);
+            Add("full newbiz open", () => Submit("newbiz-open"), null);
+            Add("full day 1 card", () =>
+            {
+                Check(S.Day == 1 && !S.IsDemo, "Day 1 of the full game");
+                Check(S.IsCampaign && S.Rules.Campaign && !S.Rules.EasyBook && S.Rules.Visas, "NEW BUSINESS made a STANDARD campaign with visas");
+                Check(S.Rules.Tutorial && S.TutorialActive, "WITH NOTES: Day 1 is guided");
+                Check(G.Find<TitleView>() == null && G.Find<NewBusinessView>() == null, "the title and the card are gone");
+                Check(!HasText(G.Top.Root, "OF 2"), "no demo day count on the card");
+                Check(G.Stage.Q<Label>("daycard-week")?.text == "WEEK 1 OF 6", "the card says WEEK 1 OF 6");
+                var note = G.Stage.Q<Label>("daycard-note");
+                Check(note != null && note.text.Contains("First day. Don't panic."), "R.'s coached note comes first: " + note?.text);
+                var book = G.Stage.Q<Label>("daycard-book");
+                Check(book != null && book.text.StartsWith("R.'S BOOK") && book.text.Contains(Labels.Money(CampaignBalance.Installment(1, false))) && book.text.Contains("due Sunday (6 days)"),
+                    "the book line: " + book?.text);
+                var goal = G.Stage.Q<Label>("daycard-goal");
+                Check(goal != null && goal.text.StartsWith("R. WANTS") && goal.text.Contains("0 / 5"), "R.'s request with its progress: " + goal?.text);
+                Check(CoachShown(), "R.'s note points at START THE DAY");
+                Note($"full day 1: tutorial {S.TutorialActive}, coach {CoachShown()}, cash {S.Ledger.Cash}, rep {S.Standing.Reputation:0}");
+                // R.'s guided day isn't saved until tonight (the coach isn't part of the save).
+                Check(!SaveSystem.HasSave(), "no morning autosave on the guided Day 1");
+                var welcome = S.Inbox.Messages.FirstOrDefault(m => m.From == "R.");
+                Check(welcome != null && welcome.Body.Contains("19,400"), "R.'s welcome mail is the book letter");
+                Names("daycard-start");
+            }, "full_day1_card", () => G.Top is DayStartView, 1.2f);
+            AspectPass("daycard-start");
+            Add("full start day 1", () => Submit("daycard-start"), "full_day1_shop", null, 0.3f);
+            Add("full mail", () =>
+            {
+                MusicIs(MusicCue.Shop, "in the shop on Day 1");
+                Click("hit-crt");
+                Check(G.Top is ComputerView, "the computer opened");
+            }, "full_day1_computer");
+            Add("full close computer", () => Submit("os-close"), null);
+            Add("full open shop", () =>
+            {
+                _busyId = StoryCast.SamirId;
+                Click("hit-sign");
+                Check(S.Phase == DayPhase.Open, "the sign opened the shop");
+                foreach (var a in S.Director.Upcoming) Note($"due: {a.Kind} customer {a.CustomerId} at {a.At.Clock}");
+                Check(S.Director.Upcoming.Any(a => a.CustomerId == StoryCast.SamirId), "Samir is due on Day 1");
+                Check(S.Director.Upcoming.All(a => a.CustomerId == StoryCast.SamirId), "the guided Day 1 has one customer: Samir");
+            }, "full_day1_open");
+            Add("full close too soon", () =>
+            {
+                Click("hit-sign");
+                Check(S.Phase == DayPhase.Open && !(G.Top is ConfirmView), "the sign stays OPEN while Samir is on his way");
+                Check(ToastIs("Not yet. Your first customer is on his way."), "the sign says why it won't close");
+            }, null, null, 0.1f);
+            // Walk-ins due before Samir wait until after his job; anyone already in is turned away.
+            Add("full clear the way", () =>
+            {
+                var samir = S.Director.Upcoming.FirstOrDefault(a => a.CustomerId == StoryCast.SamirId);
+                if (samir == null) return;
+                foreach (var a in S.Director.Upcoming.ToArray())
+                {
+                    if (a.CustomerId == StoryCast.SamirId || a.At > samir.At.AddMinutes(1)) continue;
+                    var at = samir.At.AddMinutes(20);
+                    Note($"hold: {a.Kind} customer {a.CustomerId} due {a.At.Clock} moved to {at.Clock} (Samir first)");
+                    S.Director.Reschedule(a, at);
+                }
+            }, null, () => ShopClearFor(StoryCast.SamirId), 0.2f, 90f);
+            Add("full to samir", () => SkipToArrival(StoryCast.SamirId), null);
+            // R.'s notes drive the job exactly as on the demo's Day 1: the same coached helpers.
+            Job("full_samir", StoryCast.SamirId, true);
+            // From here on every arrival is held back (busy id -1), so the shop empties for closing.
+            Add("full hold walk-ins", () => _busyId = -1, null, null, 0f);
+            Add("full samir done", () =>
+            {
+                var o = OrderOf(StoryCast.SamirId);
+                Check(o != null && o.Status == OrderStatus.Delivered, $"Samir's order delivered ({o?.Status})");
+                Note($"full day 1 after Samir: cash {S.Ledger.Cash}, rep {S.Standing.Reputation:0}, heat {S.Standing.Heat:0}, quality {o?.Quality}");
+                Check(S.Ledger.Cash > Balance.StartingCash, $"Samir's money is in the till ({S.Ledger.Cash} > {Balance.StartingCash})");
+            }, null, () => ShopClearFor(0), 0.3f, 60f);
+            CloseEarly("full_day1");
+            Add("full night save", () =>
+            {
+                var meta = SaveSystem.Peek();
+                Check(meta != null && meta.Day == 1 && meta.Phase == DayPhase.Closed, "the night autosave: " + meta?.When);
+                Check(meta != null && meta.Cash == S.Ledger.Cash, $"the .meta has tonight's cash ({meta?.Cash} = {S.Ledger.Cash})");
+                // The guided Day 1 had no morning save, so there's no .bak yet.
+                Note("night save .bak: " + File.Exists(SaveSystem.SavePath() + ".bak"));
+                Check(meta != null && meta.Line1 == "DAY 1 · WEEK 1 OF 6", "the .meta carries the campaign's first line: " + meta?.Line1);
+                Check(meta != null && !meta.Over && meta.Line2.Contains("BOOK") && meta.Line2.Contains("LEFT"), "and its second: " + meta?.Line2);
+                Check(!File.Exists(SaveSystem.SavePath() + ".tmp"), "no .tmp left behind");
+                _savedCash = S.Ledger.Cash;
+                _savedRep = S.Standing.Reputation;
+                _savedHeat = S.Standing.Heat;
+                _savedOrders = S.Orders.All.Count;
+                _savedText = SaveCodec.Write(S, SaveCodec.Summarize(S, "check", SaveCheckTime));
+                Note($"saved at night: day {S.Day}, cash {_savedCash}, rep {_savedRep:0.###}, heat {_savedHeat:0.###}, orders {_savedOrders}, {new FileInfo(SaveSystem.SavePath()).Length / 1024} KB at {SaveSystem.SavePath()}");
+            }, "full_day1_report_saved");
+
+            // ---------------- quit and relaunch
+            Add("full quit", () =>
+            {
+                _relaunch = true;
+                EditorApplication.update -= Drive;
+                EditorApplication.isPlaying = false;
+            }, null);
+            Add("relaunch boot", () =>
+            {
+                // Leaving play mode destroyed the render texture made in it: a new one for the new panel.
+                if (_rt == null)
+                {
+                    _rt = new RenderTexture(1920, 1080, 24, RenderTextureFormat.ARGB32);
+                    _rt.Create();
+                }
+                G.GetComponentInChildren<UIDocument>().panelSettings.targetTexture = _rt;
+                Check(S.Day == 1 && S.Phase == DayPhase.Morning && !S.IsDemo, "the relaunch made a fresh full session behind the title");
+            }, null, () => G != null && G.Session != null && G.Top is TitleView && G.GetComponentInChildren<UIDocument>() != null, 1f, 60f);
+            Add("full title continue", () =>
+            {
+                var meta = SaveSystem.Peek();
+                Check(meta != null && meta.Day == 1 && meta.Phase == DayPhase.Closed && meta.Cash == _savedCash, $"the quit kept the night save ({meta?.When}, {meta?.Cash})");
+                Check(G.Stage.Q("title-continue") is Button, "CONTINUE shows when a save exists");
+                Check((G.Stage.Q("title-play") as Button)?.text == "NEW BUSINESS", "NEW BUSINESS is the second choice");
+                var l1 = G.Stage.Q<Label>("title-line1");
+                var l2 = G.Stage.Q<Label>("title-line2");
+                Note($"title campaign lines: \"{l1?.text}\" / \"{l2?.text}\"; save line: \"{G.Stage.Q<Label>("title-save")?.text}\"");
+                Check(l1 != null && l1.text == "DAY 1 · WEEK 1 OF 6", $"the title says which day and week: \"{l1?.text}\"");
+                Check(l2 != null && l2.text.StartsWith(Labels.Money(_savedCash)) && l2.text.Contains("BOOK"), $"and the cash and the book: \"{l2?.text}\"");
+                Check(l1 == null || l1.text.Length <= 28 && l2.text.Length <= 28, "both lines fit (28 characters)");
+            }, "full_title_continue", null, 0.8f);
+            Add("full continue", () => Submit("title-continue"), null);
+            Add("full continued", () =>
+            {
+                Check(!S.IsDemo && S.Day == 1 && S.Phase == DayPhase.Closed, $"CONTINUE: Day 1 after closing ({S.Day} {S.Phase})");
+                Check(S.Ledger.Cash == _savedCash, $"cash restored: {S.Ledger.Cash} = {_savedCash}");
+                Check(Math.Abs(S.Standing.Reputation - _savedRep) < 0.0001f && Math.Abs(S.Standing.Heat - _savedHeat) < 0.0001f,
+                    $"reputation and heat restored: {S.Standing.Reputation:0.###} / {S.Standing.Heat:0.###}");
+                Check(S.Orders.All.Count == _savedOrders && OrderOf(StoryCast.SamirId)?.Status == OrderStatus.Delivered, "orders restored, Samir's delivered");
+                Check(SaveCodec.Write(S, SaveCodec.Summarize(S, "check", SaveCheckTime)) == _savedText, "the loaded campaign is the one saved (same save text)");
+                Names("report-next");
+            }, "full_continued_report", () => G.Top is DayReportView, 1f);
+            Add("full next day", () => Submit("report-next"), null);
+            Add("full day 2 card", () =>
+            {
+                var meta = SaveSystem.Peek();
+                Check(meta != null && meta.Day == 2 && meta.Phase == DayPhase.Morning, "the Day 2 morning autosave: " + meta?.When);
+                Note($"full day 2: cash {S.Ledger.Cash}, rep {S.Standing.Reputation:0}, rent {S.DailyRent}");
+            }, "full_day2_card", () => G.Top is DayStartView && S.Day == 2, 1f);
+            Add("full start day 2", () => Submit("daycard-start"), "full_day2_shop", null, 0.3f);
+            Add("full pause", () =>
+            {
+                G.Open(new PauseView(G));
+                Names("pause-resume", "pause-settings", "pause-achievements", "pause-newgame", "pause-savequit", "pause-saved");
+                Check(G.Stage.Q("pause-quit") == null && !HasText(G.Top.Root, "will be lost"), "no \"this campaign will be lost\" QUIT in the full game");
+                var saved = G.Stage.Q<Label>("pause-saved");
+                Note("pause save line: " + saved?.text);
+                Check(saved != null && saved.text.Contains("Day 2"), "the pause menu says what's saved");
+            }, "full_pause");
+            Add("full resume", () =>
+            {
+                Submit("pause-resume");
+                Check(!(G.Top is PauseView), "RESUME closes the pause menu");
+                Note($"achievement banners seen: {string.Join(", ", AchSeen)}; music cues: {string.Join(", ", CuesSeen)}");
+                Check(AchSeen.Contains(AchievementCatalog.FirstPhoto) && AchSeen.Contains(AchievementCatalog.FirstJob), "FIRST_PHOTO and FIRST_JOB banners showed in the full game");
+            }, null, null, 0.5f);
+            CampaignLegs();
+        }
+
+        /// <summary>A NEW BUSINESS toggle is the picked one.</summary>
+        static bool On(string name) => G.Stage.Q(name)?.ClassListContains("le-set__toggle--on") == true;
+
+        static int _bookCollected;
+        static int _feeCash;
+        static float _feeHeat;
+        static int _cop = -1;
+        static int _cashBeforeRaid;
+
+        /// <summary>The visitor who is one of Varga's people (forced), or null.</summary>
+        static Visit Cop => S.Visits.Find(v => v.Id == _cop && v.Phase != VisitPhase.Gone);
+
+        /// <summary>Opens the shop if needed and closes it again right away (no customers): the day's report follows.</summary>
+        static void OpenAndClose()
+        {
+            if (S.Phase == DayPhase.Morning) S.OpenShop();
+            if (!S.CloseShop()) Note("close refused: " + (S.CanCloseShop(out string why) ? "" : why));
+        }
+
+        /// <summary>
+        /// The campaign after Day 2's morning (unity-smoke.ps1 -Edition full, wave-2 spec 4.3 item 5): R.'s
+        /// collection at the Sunday close, R.'S BOOK, one of Varga's people, a raid, THE KEYS and endless,
+        /// then a second session that ends EVICTED. DebugCampaignSkipTo closes the days in between with no
+        /// customers; DebugGrant keeps the cash box able to pay R.
+        /// </summary>
+        static void CampaignLegs()
+        {
+            // ---------------- to the first Sunday: R.'s collection and his request on the report
+            Add("camp skip to sunday", () =>
+            {
+                if (G.Top != null) G.Top.Close();
+                S.DebugGrant(1500, S.Standing.Reputation);
+                S.DebugCampaignSkipTo(7);
+                Check(S.Day == 7 && S.Phase == DayPhase.Morning, $"skipped to the morning of day 7 ({S.Day} {S.Phase})");
+            }, null);
+            Add("camp sunday card", () =>
+            {
+                var book = G.Stage.Q<Label>("daycard-book");
+                Check(book != null && book.text.Contains("due TONIGHT"), "Sunday morning: the book is due tonight: " + book?.text);
+                Check(G.Stage.Q("daycard-note") == null, "no coached note after Day 1");
+            }, "camp_sunday_card", () => G.Top is DayStartView && S.Day == 7, 1f);
+            Add("camp sunday close", () =>
+            {
+                Submit("daycard-start");
+                _bookCollected = S.BookDueThisWeek;
+                Note($"sunday: due {_bookCollected}, cash {S.Ledger.Cash}, delivered {S.Orders.All.Count(o => o.Status == OrderStatus.Delivered)}");
+                OpenAndClose();
+            }, null, null, 0.3f);
+            Add("camp sunday report", () =>
+            {
+                var r = S.LastReport;
+                Check(r.Campaign != null && r.Campaign.Sunday && r.Campaign.Collected == _bookCollected, $"R. collected the week's {_bookCollected} (got {r.Campaign?.Collected})");
+                var row = G.Stage.Q("report-book");
+                Check(row != null && HasText(row, "R.'s book") && HasText(row, Labels.Money(-_bookCollected)), "the report has R.'s book row under the profit");
+                var goal = G.Stage.Q("report-goal");
+                Check(goal != null && HasText(goal, r.Campaign.GoalMet ? "met" : "missed"), $"the report says whether R.'s goal was met ({r.Campaign?.GoalMet})");
+                Check(!HasText(G.Top.Root, "  R.'s book"), "the book isn't listed with the shop's expenses");
+                Names("report-next");
+                var meta = SaveSystem.Peek();
+                Check(meta != null && meta.Day == 7 && meta.Phase == DayPhase.Closed && meta.Line1 == "DAY 7 · WEEK 1 OF 6", $"the Sunday night autosave ({meta?.When}, \"{meta?.Line1}\")");
+            }, "camp_sunday_report", () => G.Top is DayReportView && S.Day == 7, 0.8f);
+            Add("camp week 2", () => Submit("report-next"), null);
+            Add("camp week 2 card", () =>
+            {
+                Check(G.Stage.Q<Label>("daycard-week")?.text == "WEEK 2 OF 6", "Monday is week 2");
+                var goal = G.Stage.Q<Label>("daycard-goal");
+                Check(goal != null && goal.text.Contains("/ 3"), "week 2's request counts sections: " + goal?.text);
+            }, "camp_week2_card", () => G.Top is DayStartView && S.Day == 8, 1f);
+            AspectPass("daycard-start");
+            Add("camp start week 2", () => Submit("daycard-start"), null, null, 0.3f);
+
+            // ---------------- R.'S BOOK on the computer
+            Add("camp book app", () =>
+            {
+                // Enough in the box to pay this week early (the app reads the cash when it draws).
+                S.DebugGrant(S.BookDueThisWeek + 2000, S.Standing.Reputation);
+                Click("hit-crt");
+                Check(G.Top is ComputerView, "the computer opened");
+                Check(G.Stage.Q("book") != null, "the computer has R.'S BOOK (campaign)");
+                Submit("book");
+            }, null);
+            Add("camp book shown", () =>
+            {
+                Names("book-title", "book-summary", "book-goal", "book-pay", "book-payoff", "book-heat", "book-raids", "book-file");
+                for (int w = 1; w <= CampaignBalance.Weeks; w++) Names("book-week-" + w);
+                Check(HasText(G.Stage.Q("book-week-1"), Labels.Money(_bookCollected)), "week 1's row shows what R. took");
+                Check(HasText(G.Stage.Q("book-heat"), "HEAT"), "the heat box says the heat");
+                // Monday's mail is delivered once the clock has run (the morning card holds it). On a random
+                // "internet down" day no mail arrives at all, so the receipt waits for tomorrow.
+                Check(S.Inbox.Messages.Any(m => m.From == "R." && m.Subject == "week one") || S.InternetDown,
+                    "R.'s receipt for week one is in the mail" + (S.InternetDown ? " (internet down today: it waits)" : ""));
+                var pay = G.Stage.Q<Button>("book-pay");
+                Check(pay != null && pay.text.Contains(Labels.Money(S.BookDueThisWeek)), "PAY THIS WEEK NOW shows this week's due: " + pay?.text);
+            }, "camp_book_app", () => G.Top is ComputerView pc && G.Stage.Q("book-title") != null, 0.6f);
+            AspectPass("book-pay");
+            Add("camp book pay", () =>
+            {
+                int due = S.BookDueThisWeek, cash = S.Ledger.Cash;
+                Note($"book app: paying {due} now (cash {cash})");
+                Submit("book-pay");
+                Check(S.Campaign.PaidThisWeek >= due && S.BookDueThisWeek == 0, $"PAY THIS WEEK NOW paid R. ({S.Campaign.PaidThisWeek} of {due}, due now {S.BookDueThisWeek})");
+                Check(S.Ledger.Cash == cash - due, $"the cash box paid it ({S.Ledger.Cash} = {cash} - {due})");
+            }, null);
+            Add("camp book paid", () =>
+            {
+                var pay = G.Stage.Q<Button>("book-pay");
+                Check(pay != null && !pay.enabledInHierarchy, "the button is spent once the week is paid");
+                Submit("os-close");
+            }, "camp_book_paid", () => G.Stage.Q<Button>("book-pay")?.enabledInHierarchy == false, 0.4f, 10f);
+
+            // ---------------- one of Varga's people: accept, the reveal, PAY
+            Add("camp undercover", () =>
+            {
+                S.Standing.SetHeat(70f);
+                S.DebugForceUndercover();
+                S.DebugSpawnWalkIn();
+                var v = S.Visits.LastOrDefault(x => x.Phase != VisitPhase.Gone);
+                _cop = v != null ? v.Id : -1;
+                _busyId = v != null ? v.Customer.Id : -1;
+                Check(v != null && v.Undercover, "the forced walk-in is one of Varga's people");
+                Check(S.Phase == DayPhase.Open, "the walk-in opened the shop");
+            }, null);
+            Add("camp undercover offer", () =>
+            {
+                Note($"undercover offer: {Cop.Request?.Offer} for {Cop.Request?.CountryId}; choices {ChoiceIds(Cop)}");
+                Check(Cop.Choices.Exists(c => c.Id == GameSession.ChoiceIds.Accept && c.Enabled), "they can be taken on");
+            }, "camp_undercover_offer", () => Cop != null && Cop.Phase == VisitPhase.Choosing && Cop.Choices.Count > 0, 0.35f, 60f);
+            Add("camp undercover accept", () =>
+            {
+                int orders = S.Orders.All.Count;
+                S.Choose(Cop.Id, GameSession.ChoiceIds.Accept);
+                Check(S.Orders.All.Count == orders, "accepting one of Varga's people makes no order");
+            }, null);
+            Add("camp undercover reveal", () =>
+            {
+                Check(Cop.Revealed, "the reveal happened");
+                Check(Cop.Choices.Exists(c => c.Id == CampaignChoices.FeePay) && Cop.Choices.Exists(c => c.Id == CampaignChoices.FeeRefuse), "PAY and REFUSE are the replies: " + ChoiceIds(Cop));
+                Names("choice-" + CampaignChoices.FeePay, "choice-" + CampaignChoices.FeeRefuse);
+                Check(LinesSeen.Any(l => l.Contains("Detective Varga")), "they said who sent them");
+                Note("reveal toast \"Not a customer.\" seen: " + ToastIs("Not a customer."));
+                _feeCash = S.Ledger.Cash;
+                _feeHeat = S.Standing.Heat;
+            }, "camp_undercover_reveal", () => Cop != null && Cop.Phase == VisitPhase.Choosing && Cop.Choices.Exists(c => c.Id == CampaignChoices.FeePay), 0.35f, 60f);
+            Add("camp undercover pay", () =>
+            {
+                S.Choose(Cop.Id, CampaignChoices.FeePay);
+                int fee = _feeCash - S.Ledger.Cash;
+                Note($"fee paid: {fee}, heat {_feeHeat:0.#} -> {S.Standing.Heat:0.#}");
+                Check(fee >= CampaignBalance.FeeMin && fee <= CampaignBalance.FeeMax, $"the \"fee\" is between {CampaignBalance.FeeMin} and {CampaignBalance.FeeMax} ({fee})");
+                Check(Math.Abs(_feeHeat - CampaignBalance.FeeHeatRelief - S.Standing.Heat) < 0.01f, "paying cools the heat by 10");
+                Check(S.Ledger.Entries.Any(e => e.Kind == LedgerKind.Fine && e.Day == S.Day), "the fee is in the ledger as a fine");
+                Check(S.Campaign.FeesPaid == 1, "the campaign counts one fee paid");
+            }, null);
+            Add("camp undercover gone", () => _busyId = -1, "camp_undercover_paid", () => Cop == null, 0.5f, 60f);
+
+            // ---------------- a raid: three nights above 90
+            Add("camp raid setup", () =>
+            {
+                // Three hot nights already, and tonight counts as hot too (DebugSetHeatNights): the van comes tonight.
+                S.DebugSetHeatNights(3);
+                S.Standing.SetHeat(95f);
+                _cashBeforeRaid = S.Ledger.Cash;
+                Note($"raid setup: day {S.Day}, heat {S.Standing.Heat:0}, hot nights {S.Campaign.HotNights}, file due {S.Campaign.FileDueDay}, cash {S.Ledger.Cash}");
+            }, null, () => ShopClearFor(0), 0.3f, 60f);
+            CloseEarly("camp_raid_night");
+            Add("camp raid night", () =>
+            {
+                var night = S.LastReport.Campaign;
+                Check(night != null && night.RaidTonight && S.Campaign.RaidTonight, "the raid is tonight");
+                Check(night != null && night.Warnings.Contains(CampaignText.RaidTonightWarning), "the report says the van is coming");
+                Check(G.Stage.Query<Label>(className: "le-ledger__warn").ToList().Any(l => l.text == CampaignText.RaidTonightWarning), "and shows it");
+                Submit("report-next");
+            }, null);
+            Add("camp raid morning", () =>
+            {
+                Check(S.Campaign.ClosedToday && S.Campaign.Raids == 1, "raided: the shop is closed today");
+                Check(G.Stage.Q("daycard-raid") != null && HasText(G.Stage.Q("daycard-raid"), "RAIDED"), "the morning card has the red raid block");
+                Check(G.Stage.Q("daycard-start") == null, "no START THE DAY on a raid morning");
+                Names("daycard-sitout");
+                var raid = S.Campaign.LastRaid;
+                Check(raid != null && raid.Day == S.Day && HasText(G.Stage.Q("daycard-raid"), Labels.Money(raid.Seized)), "the block says what was seized: " + raid?.Seized);
+                Check(raid != null && raid.Seized > 0 && S.Ledger.Cash < _cashBeforeRaid, $"half the cash box went with them ({_cashBeforeRaid} -> {S.Ledger.Cash}, seized {raid?.Seized})");
+                Check(Math.Abs(S.Standing.Heat - CampaignBalance.RaidHeatAfter) < 0.01f, $"heat drops to {CampaignBalance.RaidHeatAfter} ({S.Standing.Heat:0.#})");
+                S.OpenShop();
+                Check(S.Phase == DayPhase.Morning, "the shop won't open under police tape");
+            }, "camp_raid_morning", () => G.Top is DayStartView && S.Campaign.ClosedToday, 1f);
+            AspectPass("daycard-sitout");
+            Add("camp sit it out", () => Submit("daycard-sitout"), null);
+            Add("camp sat out", () =>
+            {
+                Check(S.LastReport.JobsAccepted == 0 && S.LastReport.Customers == 0, "a closed day: no customers");
+                Check(S.LastReport.Expenses > 0, "it still costs rent and utilities");
+                Names("report-next");
+            }, "camp_sat_out_report", () => G.Top is DayReportView && S.Phase == DayPhase.Closed, 0.8f);
+            Add("camp after raid", () => Submit("report-next"), null);
+
+            // ---------------- the last Sunday: THE KEYS, then endless
+            Add("camp skip to 42", () =>
+            {
+                if (G.Top != null) G.Top.Close();
+                S.DebugGrant(40000, Math.Max(S.Standing.Reputation, 300f));
+                S.Standing.SetHeat(20f);
+                S.DebugCampaignSkipTo(CampaignBalance.EndingDay);
+                Check(S.Day == CampaignBalance.EndingDay && S.Phase == DayPhase.Morning && S.Campaign.Phase == CampaignPhase.Running,
+                    $"skipped to the morning of day 42 ({S.Day} {S.Phase} {S.Campaign.Phase})");
+            }, null);
+            Add("camp day 42 card", () =>
+            {
+                Check(G.Stage.Q<Label>("daycard-week")?.text == "WEEK 6 OF 6", "the last week");
+                Submit("daycard-start");
+                OpenAndClose();
+            }, "camp_day42_card", () => G.Top is DayStartView && S.Day == CampaignBalance.EndingDay, 1f);
+            Add("camp last payment", () =>
+            {
+                Check(S.Campaign.Phase == CampaignPhase.EndingReady, "the last payment is in: " + S.Campaign.Phase);
+                Check(G.Stage.Q("report-next") == null, "no NEXT DAY on the last Sunday");
+                Names("report-ending");
+                Check((G.Stage.Q("report-ending") as Button)?.text == "SUNDAY NIGHT", "the button says SUNDAY NIGHT");
+            }, "camp_day42_report", () => G.Top is DayReportView && S.Day == CampaignBalance.EndingDay, 0.8f);
+            Add("camp sunday night", () => Submit("report-ending"), null);
+            Add("camp the keys", () =>
+            {
+                Check(G.Top is EndingView, "SUNDAY NIGHT opens THE KEYS");
+                Names("ending-stamp", "ending-letter", "ending-summary", "ending-keep", "ending-title");
+                Check(G.Stage.Q<Label>("ending-stamp")?.text == "THE KEYS", "the stamp says THE KEYS");
+                Check(HasText(G.Stage.Q("ending-letter"), "Last payment's in") && HasText(G.Stage.Q("ending-letter"), "Don't get greedy"), "R.'s letter");
+                Check(HasText(G.Stage.Q("ending-summary"), "Paid to R."), "the summary");
+                Check(G.MenuUp, "THE KEYS counts as a menu");
+                CheckInside("ending-letter");
+                CheckInside("ending-summary");
+            }, "camp_the_keys", () => G.Top is EndingView, 1f);
+            AspectPass("ending-keep");
+            Add("camp keep open", () => Submit("ending-keep"), null);
+            Add("camp endless", () =>
+            {
+                Check(S.Campaign.Phase == CampaignPhase.Endless && S.Day == CampaignBalance.EndingDay + 1, $"KEEP THE SHOP OPEN: endless, day 43 ({S.Campaign.Phase}, day {S.Day})");
+                Check(G.Stage.Q<Label>("daycard-week")?.text == "THE SHOP IS YOURS", "the card says THE SHOP IS YOURS");
+                var goal = G.Stage.Q<Label>("daycard-goal");
+                Check(goal != null && goal.text.StartsWith("LONG GAME"), "endless shows the next LONG GAME milestone: " + goal?.text);
+                Check(G.Stage.Q("daycard-book") == null, "no book line in endless");
+                var meta = SaveSystem.Peek();
+                Check(meta != null && meta.Day == 43 && meta.Line1.Contains("ENDLESS"), $"the endless morning autosave (\"{meta?.Line1}\")");
+            }, "camp_endless_card", () => G.Top is DayStartView && S.Day == CampaignBalance.EndingDay + 1, 1f);
+
+            // ---------------- a second session: EVICTED
+            Add("camp evicted session", () =>
+            {
+                G.NewGame(4242UL, GameRules.FullCampaign(false, false));
+                Check(S.IsCampaign && !S.TutorialActive, "a second campaign, no notes");
+                S.DebugGrant(-S.Ledger.Cash - 1000, 0f);
+                S.DebugCampaignSkipTo(30);
+                Check(S.Campaign.Phase == CampaignPhase.Evicted, $"broke from day 1: evicted ({S.Campaign.Phase}, day {S.Day})");
+                Note($"evicted on day {S.Day} (ended {S.Campaign.EndedDay}), cash {S.Ledger.Cash}, debt nights {S.Campaign.DebtNights}");
+            }, null);
+            Add("camp evicted report", () =>
+            {
+                Check(G.Stage.Q("report-next") == null, "no NEXT DAY after an eviction");
+                Names("report-end");
+                Check((G.Stage.Q("report-end") as Button)?.text == "THE END", "the button says THE END");
+                var meta = SaveSystem.Peek();
+                Check(meta != null && meta.Over && meta.Line1.StartsWith("EVICTED ON DAY"), $"the night autosave is marked over (\"{meta?.Line1}\")");
+            }, "camp_evicted_report", () => G.Top is DayReportView, 1f);
+            Add("camp the end", () => Submit("report-end"), null);
+            Add("camp game over", () =>
+            {
+                Check(G.Top is GameOverView, "THE END opens the game-over screen");
+                Names("gameover-stamp", "gameover-letter", "gameover-summary", "gameover-again", "gameover-title");
+                Check(G.Stage.Q<Label>("gameover-stamp")?.text == "EVICTED", "the stamp says EVICTED");
+                Check(HasText(G.Stage.Q("gameover-letter"), "The locks are changed"), "R.'s eviction letter");
+                CheckInside("gameover-letter");
+                CheckInside("gameover-summary");
+            }, "camp_gameover_evicted", () => G.Top is GameOverView, 1f);
+            AspectPass("gameover-again");
+            Add("camp back to title", () =>
+            {
+                Submit("gameover-title");
+                Check(G.Top is TitleView, "BACK TO TITLE");
+                Check(G.Stage.Q("title-continue") == null, "an ended campaign can't be continued: no CONTINUE");
+                Check(G.Stage.Q<Label>("title-line1")?.text.StartsWith("EVICTED ON DAY") == true, "the title says how it ended: " + G.Stage.Q<Label>("title-line1")?.text);
+                Check((G.Stage.Q("title-play") as Button)?.text == "▶ NEW BUSINESS", "NEW BUSINESS is the first choice again");
+            }, "camp_title_over", null, 0.8f);
+            Add("camp start over", () =>
+            {
+                Submit("title-play");
+                Check(G.Top is NewBusinessView, "NEW BUSINESS goes straight to the card (nothing left to overwrite)");
+                Submit("newbiz-back");
+                Note($"campaign legs done; achievement banners seen: {string.Join(", ", AchSeen)}");
+            }, null);
+        }
+
+        /// <summary>A named element sits wholly inside the stage and isn't cut off by its own box.</summary>
+        static void CheckInside(string name)
+        {
+            var el = G.Stage.Q(name);
+            if (el == null) return;
+            var sb = G.Stage.worldBound;
+            var wb = el.worldBound;
+            // The buttons sit at y 920 on the stage.
+            Check(wb.yMax - sb.yMin <= 905f && wb.xMax <= sb.xMax + 0.5f, $"'{name}' ends above the buttons ({wb.x - sb.x:0},{wb.y - sb.y:0} {wb.width:0}x{wb.height:0})");
+            float inner = 0f;
+            foreach (var child in el.Children()) inner = Mathf.Max(inner, child.worldBound.yMax);
+            Check(inner <= wb.yMax + 0.5f, $"'{name}': its text fits inside it (content ends at {inner - sb.y:0}, box at {wb.yMax - sb.y:0})");
         }
     }
 }

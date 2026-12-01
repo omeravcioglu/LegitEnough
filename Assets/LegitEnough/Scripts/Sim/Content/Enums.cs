@@ -41,6 +41,13 @@ namespace LegitEnough.Sim
         DateOfIssue,
         DateOfExpiry,
         DocumentNumber,
+        // Visas (appended: saves and ordinals stay stable).
+        Nationality,
+        PassportNumber,
+        VisaClass,
+        Entries,
+        ValidFrom,
+        ValidUntil,
     }
 
     public enum EyeColor { Brown, DarkBrown, Hazel, Green, Blue, Gray }

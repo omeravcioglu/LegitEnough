@@ -60,8 +60,31 @@ namespace LegitEnough.Sim
             DocField.DateOfIssue => "DATE OF ISSUE",
             DocField.DateOfExpiry => "DATE OF EXPIRY",
             DocField.DocumentNumber => "DOCUMENT NO.",
+            DocField.Nationality => "NATIONALITY",
+            DocField.PassportNumber => "PASSPORT NO.",
+            DocField.VisaClass => "VISA CLASS",
+            DocField.Entries => "ENTRIES",
+            DocField.ValidFrom => "VALID FROM",
+            DocField.ValidUntil => "VALID UNTIL",
             _ => f.ToString().ToUpperInvariant(),
         };
+
+        /// <summary>A field's label on a visa sticker (the number reads VISA NO. there).</summary>
+        public static string OfVisa(DocField f) => f == DocField.DocumentNumber ? "VISA NO." : Of(f);
+
+        public static string Of(VisaEntries e) => e == VisaEntries.Single ? "SINGLE" : "MULTIPLE";
+
+        public static string Of(VisaPurpose p) => p switch
+        {
+            VisaPurpose.Tourism => "TOURISM",
+            VisaPurpose.Business => "BUSINESS",
+            VisaPurpose.Work => "WORK",
+            VisaPurpose.Family => "FAMILY",
+            _ => p.ToString().ToUpperInvariant(),
+        };
+
+        /// <summary>"1 MONTH" / "6 MONTHS".</summary>
+        public static string Months(int n) => n == 1 ? "1 MONTH" : n.ToString(CultureInfo.InvariantCulture) + " MONTHS";
 
         public static string Of(Expression e) => e switch
         {

@@ -31,6 +31,9 @@ namespace LegitEnough.Game
         readonly VisualElement _dragLayer;
         readonly VisualElement _sign;
         readonly Label _hint;
+        /// <summary>">> 2x" beside the wall clock while FAST WAIT runs the clock (GameRoot.SimSpeedActive).</summary>
+        readonly Label _fastWait;
+        bool _fastShown;
 
         readonly Dictionary<int, CustomerFigure> _figures = new Dictionary<int, CustomerFigure>();
         readonly Dictionary<int, CustomerFigure> _companionFigures = new Dictionary<int, CustomerFigure>();
@@ -133,6 +136,11 @@ namespace LegitEnough.Game
 
             _hint = Ui.Text("", "le-hint", _root).At(16, 700);
             _hint.pickingMode = PickingMode.Ignore;
+            // The wall clock is art (232,15)-(264,47): the tag hangs just right of it.
+            _fastWait = Ui.Text(">> 2x", "le-fastwait-tag", _root).At(1068, 100);
+            _fastWait.name = "fastwait-tag";
+            _fastWait.pickingMode = PickingMode.Ignore;
+            _fastWait.Show(false);
 
             _root.Add(_renderer.Flicker);
             _dragLayer = Ui.El("le-drag-layer", _root).At(0, 0, GameRoot.StageWidth, GameRoot.StageHeight);
@@ -164,6 +172,8 @@ namespace LegitEnough.Game
             SyncChoices();
             SyncDesk();
             SyncHint();
+            bool fast = _game.SimSpeedActive && _game.Top == null;
+            if (_fastShown != fast) _fastWait.Show(_fastShown = fast);
         }
 
         void SyncFigures(float dt)
@@ -340,7 +350,11 @@ namespace LegitEnough.Game
                 {
                     var customer = S.Customer(o.CustomerId);
                     var buf = new PixelBuffer(27, 31);
-                    DeskSprites.Sheet(buf, o.Id, customer.Identity.Surname, DeskSprites.SheetCountry(S.Country(o.CountryId).Spec));
+                    string label = DeskSprites.SheetCountry(S.Country(o.CountryId).Spec);
+                    // A visa job: their own passport is clipped to the sheet until they leave.
+                    if (o.IsVisa && o.Host != null)
+                        DeskSprites.SheetWithPassport(buf, o.Id, customer.Identity.Surname, label + " V", Looks.Of(o.Host.Cover));
+                    else DeskSprites.Sheet(buf, o.Id, customer.Identity.Surname, label);
                     var sheet = Sprite(_sheets, (i % 3) * 120, (i / 3) * 132 + (i % 2) * 8, buf, "le-sheet");
                     sheet.name = "sheet-" + o.Id;
                     var orderId = o.Id;
@@ -366,7 +380,8 @@ namespace LegitEnough.Game
                 foreach (var d in S.DeskDocuments)
                 {
                     var buf = new PixelBuffer(19, 28);
-                    DeskSprites.Booklet(buf, Looks.Of(d.BookletCover), d.OrderId);
+                    // Their passport with our visa sticker in it shows the sticker's tab.
+                    DeskSprites.Booklet(buf, Looks.Of(d.BookletCover), d.OrderId, d.Host != null);
                     var el = Sprite(_booklets, (i % 3) * 84, (i / 3) * 124, buf, "le-booklet");
                     el.name = BookletName(S, d);
                     var owner = S.Orders.Get(d.OrderId);
@@ -394,12 +409,17 @@ namespace LegitEnough.Game
                 foreach (var page in pr.Tray)
                 {
                     var buf = new PixelBuffer(13, 17);
-                    DeskSprites.TrayPage(buf, page.OrderId);
-                    var el = Sprite(_tray, 8 + i * 52, 0, buf, "le-tray-page");
+                    bool sticker = IsVisaPage(page);
+                    if (sticker) DeskSprites.TraySticker(buf, page.OrderId);
+                    else DeskSprites.TrayPage(buf, page.OrderId);
+                    // The sticker is shorter than a page: it sits on the tray's floor like the pages do.
+                    var el = Sprite(_tray, 8 + i * 52, sticker ? (17 - buf.H) * Art : 0, buf, "le-tray-page");
                     el.name = "page-" + page.OrderId;
                     var pageId = page.Id;
                     el.RegisterCallback<ClickEvent>(_ => _game.Open(new PrintMenu(_game, pageId)));
-                    el.tooltip = $"Printed data page #{page.OrderId} - click to bind, inspect or shred";
+                    el.tooltip = sticker
+                        ? $"Printed visa sticker #{page.OrderId} - click to affix, inspect or shred"
+                        : $"Printed data page #{page.OrderId} - click to bind, inspect or shred";
                     if (++i >= 5) break;
                 }
             }
@@ -433,8 +453,9 @@ namespace LegitEnough.Game
             // The guided Day 1 of the demo talks for itself; the corner hint stays quiet meanwhile.
             // It also hides under any open screen (title, cards, computer, papers...): it's about the
             // shop, and only half of it would show past the screen's edge anyway.
+            // Days 1-3 get the full routine line; later days only what needs acting on (ProblemHint).
             bool coaching = TutorialCoach.IsActiveFor(_game);
-            string hint = _game.ShowHints && S.Day <= 3 && _game.Top == null && !coaching ? HintText() : "";
+            string hint = _game.ShowHints && _game.Top == null && !coaching ? (S.Day <= 3 ? HintText() : ProblemHint()) : "";
             _hint.SetTextIfChanged(hint);
             _hint.Show(hint.Length > 0);
         }
@@ -443,7 +464,7 @@ namespace LegitEnough.Game
         {
             if (S.Phase == DayPhase.Morning)
             {
-                var stale = S.IsDemo && S.Inbox.Unread == 0 ? OutdatedHandbook() : null;
+                var stale = S.Inbox.Unread == 0 ? OutdatedHandbook() : null;
                 if (stale != null)
                     return $"{stale.Spec.Name} changed its rules: your handbook is OUTDATED. Click the COMPUTER, then SHOP to update it. Then flip the door sign to OPEN.";
                 return S.Inbox.Unread > 0 ? "Check the computer: you have messages. Then click the door sign to OPEN the shop." : "Click the door sign to OPEN the shop.";
@@ -451,12 +472,12 @@ namespace LegitEnough.Game
             if (S.CounterCash.Count > 0) return "Click the cash on the counter to put it away.";
             foreach (var v in S.Visits)
             {
-                if (v.Phase == VisitPhase.Choosing) return S.IsDemo ? DemoChoiceHint(v) : "Pick a reply. (Click a speech bubble to skip a line.)";
+                if (v.Phase == VisitPhase.Choosing) return ChoiceHint(v);
                 if (v.Phase == VisitPhase.PhotoSitting && !v.Moving)
                 {
                     bool none = S.Photos.ForCustomer(v.Customer.Id).Count == 0;
                     var c = v.Order != null ? S.Country(v.Order.CountryId) : null;
-                    if (S.IsDemo && none && c != null && c.HandbookOutdated)
+                    if (none && c != null && c.HandbookOutdated)
                         return $"Careful: your {c.Spec.Name} handbook is OUTDATED. Click the COMPUTER, then SHOP: the update is {Labels.Money(Balance.HandbookUpdateCost)}. The NEWS says what changed.";
                     return none
                         ? "Click the camera to photograph them. Check the HANDBOOK (H) for the photo rules first."
@@ -464,34 +485,44 @@ namespace LegitEnough.Game
                 }
                 if (v.Phase == VisitPhase.AwaitingHandover) return "Drag their booklet from the desk onto them.";
                 if (v.Phase == VisitPhase.Inspecting) return "They're looking it over...";
-                if (S.IsDemo && v.Phase == VisitPhase.Waiting && !v.Moving && v.Order != null && v.Order.Status == OrderStatus.AwaitingPhoto)
+                if (v.Phase == VisitPhase.Waiting && !v.Moving && v.Order != null && v.Order.Status == OrderStatus.AwaitingPhoto)
                     return "They still need a photo. Click the photo corner to call them to the stool.";
             }
-            if (S.IsDemo && S.Printer.Jammed) return "The printer jammed. Click it. Not too hard.";
-            if (S.Printer.Tray.Count > 0) return "Click the printed page in the printer tray to bind it into a booklet.";
+            if (S.Printer.Jammed) return "The printer jammed. Click it. Not too hard.";
+            if (S.Printer.Tray.Count > 0)
+                return IsVisaPage(S.Printer.Tray[0]) ? VisaAffixHint : "Click the printed page in the printer tray to bind it into a booklet.";
             if (S.DeskDocuments.Count > 0) return "Inspect the booklet (click it), then drag it onto the customer.";
             foreach (var o in S.Orders.Open())
                 if (o.Status == OrderStatus.InProduction && S.Printer.Printing == null)
                 {
-                    if (S.IsDemo && o.Urgent && !S.Printer.Busy)
+                    if (o.IsVisa) return VisaEditorHint;
+                    if (o.Urgent && !S.Printer.Busy)
                         return $"Rush job, due at {o.Deadline.Clock}. Click the COMPUTER and open OFFICIAL-ISH. Keep the client sheet handy.";
                     return "Make the document: click the COMPUTER and open OFFICIAL-ISH. Keep the client sheet handy.";
                 }
-            if (S.IsDemo && S.Printer.Busy)
+            if (S.Printer.Busy)
                 return S.Equipment[EquipmentSlot.Printer].Tier <= 1 ? "Printing... (the old inkjet takes its time)" : "Printing...";
             if (S.Phase == DayPhase.AfterHours && S.Visits.Count == 0) return "Closing time. Click the door sign to CLOSE and end the day.";
             if (S.Visits.Count == 0 && S.Phase == DayPhase.Open)
-                return S.IsDemo && NobodyElseToday()
+                return NobodyElseToday()
                     ? "Nobody else is coming today. Click the door sign to close early."
                     : "Waiting for customers... (the clock on the wall is running)";
             return "";
         }
 
-        /// <summary>Demo hints at the counter: why a reply is the only one, and what a rush job means.</summary>
-        string DemoChoiceHint(Visit v)
+        /// <summary>
+        /// Hints at the counter (days 1-3): why a reply is the only one, and what a rush job means. They read
+        /// only what the player can see (the request, the replies, the binder): never who the visitor really is.
+        /// </summary>
+        string ChoiceHint(Visit v)
         {
             var c = v.Request != null ? S.Country(v.Request.CountryId) : null;
             bool onlyDecline = v.Choices.Count == 1 && v.Choices[0].Id == GameSession.ChoiceIds.Decline;
+            // The job-offer hints (outdated handbook, rush job) only while the replies on screen take a job;
+            // once the talk turns to something else (a "fee", a story choice) they would be stale.
+            bool offer = v.Choices.Exists(ch => ch.Id == GameSession.ChoiceIds.Accept);
+            if (v.Order == null && IsVisaRequest(v) && !S.VisaLicensed)
+                return VisaLicenseBuyable(c) ? VisaLicenseHint : "We don't do visas yet.";
             if (onlyDecline && c != null && c.FullGameOnly) return "Not this one. All you can do here is say no.";
             if (onlyDecline && c != null && !c.Owned)
                 return c.Requestable(S.Standing.Reputation)
@@ -503,11 +534,92 @@ namespace LegitEnough.Game
                 return "They spotted a problem. Say you'll fix it and redo the work, or tell them to trust you.";
             if (v.Choices.Exists(ch => ch.Id == GameSession.ChoiceIds.FixIt))
                 return "They're not buying it. Say you'll fix it, then redo what they said.";
-            if (v.Order == null && c != null && c.Owned && c.HandbookOutdated)
+            if (offer && v.Order == null && c != null && c.Owned && c.HandbookOutdated)
                 return $"Your {c.Spec.Name} handbook is OUTDATED. Click the COMPUTER, then SHOP: the update is {Labels.Money(Balance.HandbookUpdateCost)}. Then take the job.";
-            if (v.Order == null && v.Request != null && v.Request.Urgent)
+            if (offer && v.Order == null && v.Request != null && v.Request.Urgent)
                 return "A rush job: more money, a hard deadline. Check the clock before you say yes.";
             return "Pick a reply. (Click a speech bubble to skip a line.)";
+        }
+
+        /// <summary>
+        /// The hint line after day 3: only situations the player must act on, never the routine how-to lines
+        /// (except the two visa ones, for the first two visa orders). Like <see cref="ChoiceHint"/>, it never
+        /// reads anything the player can't see.
+        /// </summary>
+        string ProblemHint()
+        {
+            if (S.Phase == DayPhase.Morning)
+            {
+                var stale = S.Inbox.Unread == 0 ? OutdatedHandbook() : null;
+                return stale != null
+                    ? $"{stale.Spec.Name} changed its rules: your handbook is OUTDATED. Click the COMPUTER, then SHOP to update it."
+                    : "";
+            }
+            foreach (var v in S.Visits)
+            {
+                if (v.Phase == VisitPhase.Choosing)
+                {
+                    var c = v.Request != null ? S.Country(v.Request.CountryId) : null;
+                    bool onlyDecline = v.Choices.Count == 1 && v.Choices[0].Id == GameSession.ChoiceIds.Decline;
+                    if (v.Order == null && IsVisaRequest(v) && !S.VisaLicensed)
+                        return VisaLicenseBuyable(c) ? VisaLicenseHint : "";
+                    if (onlyDecline && c != null && !c.Owned && !c.FullGameOnly && c.Requestable(S.Standing.Reputation)
+                        && S.Ledger.Cash >= c.Spec.HandbookPrice)
+                        return $"No {c.Spec.Name} section, so no {c.Spec.Adjective} jobs. Click the COMPUTER, then SHOP: it's {Labels.Money(c.Spec.HandbookPrice)}. Then you can take this one.";
+                    if (v.Choices.Exists(ch => ch.Id == GameSession.ChoiceIds.TrustMe))
+                        return "They spotted a problem. Say you'll fix it and redo the work, or tell them to trust you.";
+                    if (v.Choices.Exists(ch => ch.Id == GameSession.ChoiceIds.FixIt))
+                        return "They're not buying it. Say you'll fix it, then redo what they said.";
+                    if (v.Order == null && c != null && c.Owned && c.HandbookOutdated && v.Choices.Exists(ch => ch.Id == GameSession.ChoiceIds.Accept))
+                        return $"Your {c.Spec.Name} handbook is OUTDATED. Click the COMPUTER, then SHOP: the update is {Labels.Money(Balance.HandbookUpdateCost)}. Then take the job.";
+                }
+                if (v.Phase == VisitPhase.PhotoSitting && !v.Moving)
+                {
+                    var c = v.Order != null ? S.Country(v.Order.CountryId) : null;
+                    if (c != null && c.HandbookOutdated && S.Photos.ForCustomer(v.Customer.Id).Count == 0)
+                        return $"Careful: your {c.Spec.Name} handbook is OUTDATED. Click the COMPUTER, then SHOP: the update is {Labels.Money(Balance.HandbookUpdateCost)}. The NEWS says what changed.";
+                }
+            }
+            if (S.Printer.Jammed) return "The printer jammed. Click it. Not too hard.";
+            if (S.Printer.Tray.Count > 0 && IsVisaPage(S.Printer.Tray[0]) && EarlyVisaOrder(S.Printer.Tray[0].OrderId)) return VisaAffixHint;
+            foreach (var o in S.Orders.Open())
+                if (o.IsVisa && o.Status == OrderStatus.InProduction && S.Printer.Printing == null && EarlyVisaOrder(o.Id))
+                    return VisaEditorHint;
+            return "";
+        }
+
+        const string VisaLicenseHint = "Visas need the VISA LICENSE (computer, SHOP).";
+        const string VisaEditorHint = "Visa job: in the editor pick VISA, the DESTINATION's template and the class that matches their 'Why'.";
+        const string VisaAffixHint = "Click the sticker in the printer tray to affix it into their passport.";
+
+        static bool IsVisaRequest(Visit v) => v.Request != null && v.Request.DocType == DocType.Visa;
+
+        static bool IsVisaPage(PrintedPage page) => page != null && page.Data != null && page.Data.DocType == DocType.Visa;
+
+        /// <summary>The license (and the destination's section, if it's missing) can be bought right now.</summary>
+        bool VisaLicenseBuyable(CountryState c)
+        {
+            if (S.VisaLicensed || !S.VisaLicenseAvailable) return false;
+            int cost = Balance.VisaLicensePrice;
+            if (c != null && !c.Owned)
+            {
+                if (c.FullGameOnly || !c.Requestable(S.Standing.Reputation)) return false;
+                cost += c.Spec.HandbookPrice;
+            }
+            return S.Ledger.Cash >= cost;
+        }
+
+        /// <summary>One of the first two visa orders ever taken: the visa how-to lines still show for it.</summary>
+        bool EarlyVisaOrder(int orderId)
+        {
+            int before = 0;
+            foreach (var o in S.Orders.All)
+            {
+                if (!o.IsVisa) continue;
+                if (o.Id == orderId) return before < 2;
+                before++;
+            }
+            return false;
         }
 
         CountryState OutdatedHandbook()
@@ -688,7 +800,7 @@ namespace LegitEnough.Game
             {
                 _drag.Moved = true;
                 var buf = new PixelBuffer(19, 28);
-                DeskSprites.Booklet(buf, Looks.Of(_drag.Doc.BookletCover), _drag.Doc.OrderId);
+                DeskSprites.Booklet(buf, Looks.Of(_drag.Doc.BookletCover), _drag.Doc.OrderId, _drag.Doc.Host != null);
                 buf.Outline(Pal.Outline);
                 var ghost = new PixelImage("le-booklet--ghost");
                 ghost.style.position = Position.Absolute;

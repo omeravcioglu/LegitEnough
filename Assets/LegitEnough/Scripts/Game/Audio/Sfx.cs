@@ -58,6 +58,8 @@ namespace LegitEnough.Game
         readonly Dictionary<SfxId, AudioClip> _clips = new Dictionary<SfxId, AudioClip>();
         readonly List<AudioSource> _pool = new List<AudioSource>();
         readonly AudioSource[] _loops = new AudioSource[3];
+        /// <summary>Each loop's own volume before the SFX setting scales it, so a slider change re-applies.</summary>
+        readonly float[] _loopBase = new float[3];
         readonly System.Random _rand = new System.Random(7);
         int _next;
         int _voiceLeft;
@@ -74,7 +76,9 @@ namespace LegitEnough.Game
                 _pool.Add(s);
             }
             _loops[0] = MakeLoop(Clip("rain", Rain(4f)), 0.22f);
+            _loopBase[0] = 0.22f;
             _loops[1] = MakeLoop(Clip("hum", Hum(2f)), 0.05f);
+            _loopBase[1] = 0.05f;
             _loops[2] = MakeLoop(Clip("printer", PrinterNoise(1f)), 0f);
             _loops[0].Play();
             _loops[1].Play();
@@ -91,7 +95,7 @@ namespace LegitEnough.Game
             var s = gameObject.AddComponent<AudioSource>();
             s.clip = clip;
             s.loop = true;
-            s.volume = volume;
+            s.volume = volume * GameSettings.SfxGain;
             s.playOnAwake = false;
             return s;
         }
@@ -101,7 +105,8 @@ namespace LegitEnough.Game
             var s = _loops[index];
             if (on)
             {
-                s.volume = volume;
+                _loopBase[index] = volume;
+                s.volume = volume * GameSettings.SfxGain;
                 if (!s.isPlaying) s.Play();
             }
             else if (s.isPlaying)
@@ -116,9 +121,18 @@ namespace LegitEnough.Game
             var s = _pool[_next];
             _next = (_next + 1) % _pool.Count;
             s.pitch = pitch;
-            s.volume = volume;
+            s.volume = volume * GameSettings.SfxGain;
             s.clip = clip;
             s.Play();
+        }
+
+        /// <summary>The SFX setting changed: running loops take the new gain at once.</summary>
+        public static void OnVolumeChanged()
+        {
+            var p = Sfx.Player;
+            if (p == null) return;
+            for (int i = 0; i < p._loops.Length; i++)
+                if (p._loops[i] != null) p._loops[i].volume = p._loopBase[i] * GameSettings.SfxGain;
         }
 
         public void QueueVoice(int blips, float pitch)

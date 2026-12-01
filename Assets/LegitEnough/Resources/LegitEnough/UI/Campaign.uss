@@ -1,0 +1,138 @@
+/* =====================================================================
+   LEGIT ENOUGH - campaign screens (R.'s book): NEW BUSINESS, the morning
+   card and report lines, THE KEYS / EVICTED / SHUT DOWN, the R.'S BOOK
+   app, the title's CONTINUE lines and the FAST WAIT tag.
+   Font sizes are multiples of 12 (24 = 2x the pixel font). No rotate.
+   Main.uss stays untouched: everything here is new classes or a more
+   specific selector on existing ones.
+   ===================================================================== */
+
+/* ---------------------------------------------------------------- NEW BUSINESS */
+
+.le-newbiz { width: 900px; }
+.le-newbiz > .le-h1.le-newbiz__title { -unity-text-align: middle-center; margin-bottom: 6px; }
+.le-newbiz__lede { -unity-text-align: middle-center; margin-bottom: 18px; }
+.le-newbiz__row { margin-top: 12px; }
+.le-btn.le-newbiz__choice { min-width: 220px; margin: 6px 12px 6px 0; }
+.le-newbiz__help { margin: 0 0 6px 300px; min-height: 60px; }
+.le-newbiz__demo { margin: 12px 0 0 0; -unity-text-align: middle-center; color: #d4c7aa; }
+.le-newbiz__buttons { margin-top: 24px; }
+.le-newbiz__buttons > .le-btn { margin: 0 12px; }
+
+/* ---------------------------------------------------------------- title CONTINUE lines */
+
+.le-title__campaign { margin: 0 0 10px 0; padding-left: 12px; border-left-width: 3px; border-color: #b8782a; }
+.le-title__campaign-line { font-size: 24px; color: var(--le-text); -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp"); }
+.le-title__campaign-line--soft { color: var(--le-muted); }
+.le-title__campaign--over { border-color: #e0645e; }
+.le-title__campaign--over > .le-title__campaign-line { color: #e0645e; }
+.le-title__campaign--over > .le-title__campaign-line--soft { color: var(--le-muted); -unity-font-definition: resource("LegitEnough/Fonts/LegitPixel"); }
+
+/* ---------------------------------------------------------------- morning card */
+
+.le-daycard__week {
+    -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp");
+    font-size: 24px;
+    color: #f0c86a;
+    border-width: 3px;
+    border-color: #f0c86a;
+    padding: 4px 14px 6px 14px;
+    margin: -18px 0 24px 0;
+}
+.le-daycard__week--extra { color: #e0645e; border-color: #e0645e; }
+.le-daycard__week--endless { color: var(--le-good); border-color: var(--le-good); }
+.le-daycard__item.le-daycard__book { color: #f0c86a; }
+.le-daycard__item.le-daycard__book--paid { color: var(--le-good); }
+.le-daycard__item.le-daycard__goal { color: var(--le-text); }
+.le-daycard__item.le-daycard__goal--met { color: var(--le-good); }
+.le-daycard__item.le-daycard__warn { color: #e0645e; }
+/* R.'s coached note sits first on a campaign's guided morning; the button keeps room for his arrow. */
+.le-daycard__note.le-daycard__note--first { margin: 0 80px 18px 80px; }
+.le-btn.le-daycard__start--coached { margin-top: 48px; }
+.le-daycard__raid {
+    align-self: stretch;
+    margin: 0 80px 24px 80px;
+    padding: 14px 18px;
+    background-color: #3a0f0c;
+    border-width: 3px;
+    border-color: #e0645e;
+}
+.le-daycard__raid-title { -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp"); font-size: 36px; color: #e0645e; margin-bottom: 6px; }
+.le-daycard__raid-text { font-size: 24px; color: #f3d6cf; }
+/* A long campaign morning: the day number shrinks so every line fits the tall card. */
+.le-daycard--dense .le-daycard__day { font-size: 96px; }
+.le-daycard--dense .le-daycard__logo { margin-bottom: 0; }
+.le-daycard--dense .le-daycard__date { margin-bottom: 18px; }
+.le-daycard--dense .le-daycard__item { margin-bottom: 6px; }
+.le-daycard--dense .le-daycard__list { margin-bottom: 18px; }
+
+/* ---------------------------------------------------------------- day report */
+
+.le-ledger.le-ledger--campaign { padding: 30px 64px; }
+.le-ledger--campaign .le-ledger__title { margin-bottom: 12px; }
+.le-ledger--campaign .le-ledger__row { padding: 2px 0; }
+.le-ledger--campaign .le-ledger__rule { margin: 8px 0; }
+.le-ledger--campaign .le-ledger__warn { margin-top: 6px; }
+.le-ledger--campaign .le-btn { margin-top: 18px; }
+.le-ledger__row--book .le-ledger__label, .le-ledger__row--book .le-ledger__value { color: #6a4a12; }
+.le-ledger__row--goal-met .le-ledger__value { color: #2f7a35; }
+.le-ledger__row--goal-missed .le-ledger__value { color: #a8342b; }
+.le-ledger__row--goal-met .le-ledger__label, .le-ledger__row--goal-missed .le-ledger__label { color: var(--le-ink); }
+
+/* ---------------------------------------------------------------- THE KEYS / EVICTED / SHUT DOWN */
+
+.le-campaign-end__stamp {
+    -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp");
+    font-size: 72px;
+    color: #f0c86a;
+    -unity-text-align: middle-center;
+}
+.le-campaign-end__stamp--bad { color: #e0645e; }
+.le-campaign-end__date { font-size: 24px; color: var(--le-muted); -unity-text-align: middle-center; }
+.le-letter {
+    background-color: var(--le-paper);
+    padding: 36px 48px;
+    border-bottom-width: 8px;
+    border-right-width: 8px;
+    border-color: #1a1410;
+    overflow: hidden;
+}
+.le-letter__text { font-size: 24px; color: var(--le-ink); margin-bottom: 18px; }
+.le-ledger.le-campaign-end__summary { padding: 28px 48px; overflow: hidden; }
+.le-campaign-end__summary .le-ledger__title { margin-bottom: 6px; }
+/* Twelve rows: tight enough to end above the buttons (y 905 on the stage). */
+.le-campaign-end__summary .le-ledger__row { padding: 0; }
+/* A long label wraps; the value keeps its width and stays inside the page. */
+.le-campaign-end__summary .le-ledger__label { flex-shrink: 1; flex-grow: 1; flex-basis: 0; }
+.le-campaign-end__summary .le-ledger__value { flex-shrink: 0; margin-left: 12px; -unity-text-align: middle-right; }
+.le-campaign-end__buttons > .le-btn { margin: 0 18px; }
+
+/* ---------------------------------------------------------------- R.'S BOOK (computer app) */
+
+.le-book__table { margin: 6px 0 12px 0; }
+.le-book__row--now { background-color: #ddd5bd; }
+.le-book__row--now .le-os-cell { color: var(--le-os-title); }
+.le-book__goal { margin: 6px 0 12px 0; padding: 10px 12px; border-width: 2px; border-color: #a8a08a; background-color: #e2dbc4; }
+.le-book__goal--met { border-color: #5a7a48; background-color: #d4dec8; }
+.le-book__buttons { margin: 6px 0 12px 0; }
+.le-book__buttons > .le-os-btn { margin-right: 12px; }
+.le-book__heat { margin: 12px 0 6px 0; padding: 10px 12px; border-width: 3px; border-color: #8a7a44; background-color: #e6dcc0; }
+.le-book__heat--watched { border-color: #b8782a; }
+.le-book__heat--high { border-color: #a5352a; background-color: #ecd2c8; }
+.le-book__heat-title { -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp"); font-size: 24px; color: var(--le-os-ink); margin-bottom: 4px; }
+.le-book__closed { -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp"); font-size: 36px; color: #3a6a2a; margin: 12px 0; }
+
+/* ---------------------------------------------------------------- shop: FAST WAIT */
+
+.le-fastwait-tag {
+    -unity-font-definition: resource("LegitEnough/Fonts/LegitStamp");
+    font-size: 24px;
+    color: #1c1206;
+    background-color: #e0a83a;
+    padding: 2px 10px 4px 10px;
+    border-width: 3px;
+    border-top-color: #f0c86a;
+    border-left-color: #f0c86a;
+    border-bottom-color: #7a5418;
+    border-right-color: #7a5418;
+}

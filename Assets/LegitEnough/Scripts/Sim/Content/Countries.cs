@@ -24,7 +24,15 @@ namespace LegitEnough.Sim
         static DocField[] Basic() =>
             new[] { DocField.Surname, DocField.GivenNames, DocField.Sex, DocField.DateOfBirth, DocField.PlaceOfBirth };
 
-        public static List<CountrySpec> CreateAll() => new List<CountrySpec>
+        public static List<CountrySpec> CreateAll()
+        {
+            var list = Specs();
+            // Six of the ten issue visas at 1.0 (Visas.cs); the others have no visa work.
+            foreach (var c in list) c.Visa = Visas.For(c.Id);
+            return list;
+        }
+
+        static List<CountrySpec> Specs() => new List<CountrySpec>
         {
             new CountrySpec
             {

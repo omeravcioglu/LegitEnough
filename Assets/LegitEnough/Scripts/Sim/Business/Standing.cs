@@ -7,7 +7,7 @@ namespace LegitEnough.Sim
     public enum HeatLevel { LowProfile, Attention, Watched, HighRisk, Extreme }
 
     /// <summary>Reputation (design doc §34) and Heat (§35) — how known the shop is, and how watched.</summary>
-    public sealed class Standing
+    public sealed partial class Standing
     {
         public float Reputation { get; private set; }
         public float Heat { get; private set; }
@@ -16,6 +16,12 @@ namespace LegitEnough.Sim
             Reputation = Math.Max(0f, Math.Min(Balance.ReputationMax, Reputation + delta));
 
         public void AddHeat(float delta) => Heat = Math.Max(0f, Math.Min(100f, Heat + delta));
+
+        /// <summary>Heat set outright (a raid, tests, dev tools). Clamped to 0..100.</summary>
+        public void SetHeat(float v) => Heat = Math.Max(0f, Math.Min(100f, v));
+
+        /// <summary>Reputation set outright (tests, dev tools). Clamped to 0..max.</summary>
+        public void SetReputation(float v) => Reputation = Math.Max(0f, Math.Min(Balance.ReputationMax, v));
 
         public RepTier Tier =>
             Reputation >= 1000f ? RepTier.Legendary :
@@ -98,8 +104,15 @@ namespace LegitEnough.Sim
         public string LastRuleChange = "";
         /// <summary>Demo only: visible but locked ("FULL GAME"). Never requested, sold or in the news.</summary>
         public bool FullGameOnly;
+        /// <summary>Visa backlog news: visa prices and visa share go up until this day.</summary>
+        public float VisaDemandMultiplier = 1f;
+        public int VisaDemandUntilDay;
+        /// <summary>The last rule change hit the visa page, not the passport (SHOP and handbook say "visa rules").</summary>
+        public bool LastRuleChangeVisa;
 
         public string Id => Spec.Id;
+
+        public float VisaDemand(int day) => day <= VisaDemandUntilDay ? VisaDemandMultiplier : 1f;
 
         /// <summary>Playable at this reputation: customers may ask for it, news may cover it, its handbook is for sale.</summary>
         public bool Requestable(float rep) => !FullGameOnly && (Owned || rep >= Spec.UnlockReputation);

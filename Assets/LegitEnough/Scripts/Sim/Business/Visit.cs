@@ -116,12 +116,29 @@ namespace LegitEnough.Sim
         /// <summary>Set once they've decided to go; nothing else happens to them after that.</summary>
         public bool Leaving;
 
+        // ---- campaign (mid-day state, never saved)
+        /// <summary>One of Detective Varga's people posing as a customer.</summary>
+        public bool Undercover;
+        /// <summary>The undercover visitor showed their hand (after the player accepted the job).</summary>
+        public bool Revealed;
+        /// <summary>A talk-only story visit already said its lines (a re-route to the counter doesn't replay them).</summary>
+        public bool Talked;
+        /// <summary>The "consultancy fee" asked at the reveal.</summary>
+        public int Fee;
+        /// <summary>One-shot: the next line they say is this instead (the campaign rewords a line the usual rules already picked).</summary>
+        public string SayInstead;
+
         public float PatienceFraction => PatienceMax <= 0f ? 1f : Math.Max(0f, Patience / PatienceMax);
         public bool IsTalking => Line != null || _queue.Count > 0;
         public bool AtCounterSide => (To == Spot.Counter && !Moving) || (Moving && To == Spot.Counter);
 
         public void Say(string text, bool companion = false)
         {
+            if (SayInstead != null && !string.IsNullOrEmpty(text))
+            {
+                text = SayInstead;
+                SayInstead = null;
+            }
             if (string.IsNullOrEmpty(text)) return;
             float dur = Math.Max(1.7f, Math.Min(5.2f, 1.1f + text.Length * 0.05f));
             _queue.Enqueue(new Speech { Text = text, ByCompanion = companion, Duration = dur });
@@ -159,6 +176,26 @@ namespace LegitEnough.Sim
         {
             _queue.Clear();
             Line = null;
+        }
+
+        /// <summary>The line being said plus everything queued, in order (read-only; tests and the visa flow read it).</summary>
+        public IEnumerable<Speech> Lines
+        {
+            get
+            {
+                if (Line != null) yield return Line;
+                foreach (var s in _queue) yield return s;
+            }
+        }
+
+        /// <summary>The line being said plus everything queued, in order; the visitor is left silent.</summary>
+        public List<Speech> TakeLines()
+        {
+            var lines = new List<Speech>();
+            if (Line != null) lines.Add(Line);
+            lines.AddRange(_queue);
+            ClearLines();
+            return lines;
         }
     }
 

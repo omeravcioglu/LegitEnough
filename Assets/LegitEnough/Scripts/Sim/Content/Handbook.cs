@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace LegitEnough.Sim
@@ -99,6 +100,91 @@ namespace LegitEnough.Sim
             p.Add("BASE PRICE", $"~{Labels.Money(c.BasePassportPrice)}");
             if (c.Notes.Length == 0) p.Note("(nothing written here yet)");
             foreach (var n in c.Notes) p.Note(n);
+            return p;
+        }
+
+        // ------------------------------------------------------------------ visas (full game, licensed)
+
+        /// <summary>The VISAS tab once licensed: how visa work goes.</summary>
+        public static HandbookPage VisaBasics()
+        {
+            var p = new HandbookPage { Tab = "VISAS", Title = "VISA WORK" };
+            p.Add("1. THEIR PASSPORT", "They bring it. It stays clipped to their sheet.");
+            p.Add("2. TEMPLATE", "Where they're GOING. Not where they're from.");
+            p.Add("3. CLASS", "Match the 'Why' on their sheet to the country's classes.");
+            p.Add("4. DATES", "Valid from the day they leave. Until = from + the class's months.");
+            p.Add("5. EXPIRY", "Never past their passport's own expiry.");
+            p.Add("6. PHOTO", "Visa photos have their own rules. Read the VISA PHOTO page.");
+            p.Add("7. PRINT & AFFIX", "Print the sticker. Stick it in their passport. No booklet.");
+            p.Note("The class goes by what's on the sheet. What they tell YOU stays here.");
+            p.Note("Wrong passport, wrong person. Check the number twice.");
+            return p;
+        }
+
+        static string Purposes(VisaClass k)
+        {
+            var parts = new List<string>();
+            foreach (var x in k.Purposes) parts.Add(Labels.Of(x));
+            return string.Join(" + ", parts);
+        }
+
+        /// <summary>A country's visa template page (null if it has no visa work).</summary>
+        public static HandbookPage Visa(CountrySpec c)
+        {
+            var v = c.Visa;
+            if (v == null) return null;
+            var p = new HandbookPage { Tab = "VISA", Title = $"{c.Name.ToUpperInvariant()} - VISA" };
+            p.Add("TEMPLATE", $"{c.Name.ToUpperInvariant()} / VISA");
+            p.Add("DATE FORMAT", Labels.Pattern(v.DateFormat));
+            var fields = new List<string>();
+            foreach (var f in v.PersonalFields) fields.Add(Labels.Of(f));
+            p.Add("DATA FIELDS", string.Join(", ", fields));
+            foreach (var k in v.Classes)
+                p.Add(k.Code, $"{Purposes(k)} · {Labels.Of(k.Entries)} ENTRY · VALID {Labels.Months(k.ValidityMonths)}");
+            p.Add("VALID FROM", "The day they travel (client sheet)");
+            p.Add("VALID UNTIL", "Valid from + the class's months. Never past their passport's expiry.");
+            p.Add("VISA NO.", "Generate in the editor");
+            return p;
+        }
+
+        /// <summary>A country's visa photo page, with the rules that differ from its passport photo called out.</summary>
+        public static HandbookPage VisaPhoto(CountrySpec c)
+        {
+            var v = c.Visa;
+            if (v == null) return null;
+            var r = v.Photo;
+            var pass = c.Photo;
+            var p = new HandbookPage { Tab = "VISA PHOTO", Title = $"{c.Name.ToUpperInvariant()} - VISA PHOTO" };
+            p.Add("BACKGROUND", Labels.Of(r.Backdrop));
+            p.Add("EXPRESSION", r.SmileAllowed ? "NEUTRAL OR NATURAL SMILE" : "NEUTRAL, MOUTH CLOSED");
+            p.Add("EYES", "OPEN, LOOKING INTO THE CAMERA");
+            p.Add("HEAD", "FACING FORWARD, LEVEL");
+            p.Add("GLASSES", r.GlassesAllowed ? "ALLOWED (NO TINTED LENSES)" : "NOT ALLOWED");
+            p.Add("HEADWEAR", r.HeadwearAllowed ? "ALLOWED" : "NOT ALLOWED");
+            p.Add("HEAD SIZE", $"{Labels.Percent(r.CoverageMin)} - {Labels.Percent(r.CoverageMax)}");
+            p.Add("", "(top of hair or hat to chin, measured on the crop ruler)");
+            p.Add("PHOTO SIZE", "35 x 45, head centred");
+            if (r.Backdrop != pass.Backdrop) p.Add("NOT LIKE THE PASSPORT", $"BACKGROUND (passport: {Labels.Of(pass.Backdrop)})");
+            if (r.SmileAllowed != pass.SmileAllowed)
+                p.Add("NOT LIKE THE PASSPORT", $"EXPRESSION (passport: {(pass.SmileAllowed ? "SMILE ALLOWED" : "NEUTRAL")})");
+            if (r.GlassesAllowed != pass.GlassesAllowed)
+                p.Add("NOT LIKE THE PASSPORT", $"GLASSES (passport: {(pass.GlassesAllowed ? "ALLOWED" : "NOT ALLOWED")})");
+            if (r.HeadwearAllowed != pass.HeadwearAllowed)
+                p.Add("NOT LIKE THE PASSPORT", $"HEADWEAR (passport: {(pass.HeadwearAllowed ? "ALLOWED" : "NOT ALLOWED")})");
+            if (Math.Abs(r.CoverageMin - pass.CoverageMin) > 0.001f || Math.Abs(r.CoverageMax - pass.CoverageMax) > 0.001f)
+                p.Add("NOT LIKE THE PASSPORT", $"HEAD SIZE (passport: {Labels.Percent(pass.CoverageMin)} - {Labels.Percent(pass.CoverageMax)})");
+            return p;
+        }
+
+        /// <summary>R.'s notes on a country's visa page.</summary>
+        public static HandbookPage VisaNotes(CountrySpec c)
+        {
+            var v = c.Visa;
+            if (v == null) return null;
+            var p = new HandbookPage { Tab = "VISA NOTES", Title = $"{c.Name.ToUpperInvariant()} - VISA NOTES" };
+            p.Add("BASE PRICE", $"~{Labels.Money(v.BasePrice)}");
+            if (v.Notes.Length == 0) p.Note("(nothing written here yet)");
+            foreach (var n in v.Notes) p.Note(n);
             return p;
         }
 

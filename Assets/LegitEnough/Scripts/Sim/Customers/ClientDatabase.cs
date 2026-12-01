@@ -18,7 +18,7 @@ namespace LegitEnough.Sim
     }
 
     /// <summary>All customers the world has generated, plus the shop's records about them.</summary>
-    public sealed class ClientDatabase
+    public sealed partial class ClientDatabase
     {
         readonly ulong _worldSeed;
         readonly Dictionary<int, CustomerProfile> _profiles = new Dictionary<int, CustomerProfile>();

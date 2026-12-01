@@ -36,6 +36,32 @@ namespace LegitEnough.Sim
         public float PatienceMultiplier = 1f;
         /// <summary>What they say when the player turns them down (null = their usual line).</summary>
         public string DeclineReply;
+
+        // Campaign beats (spec_campaign 5.2).
+        /// <summary><see cref="CountryId"/> value: resolved at the counter to the best owned, accepting country.</summary>
+        public const string AnyCountry = "*";
+        /// <summary>No job: the opening lines, then <see cref="Choices"/>, then they leave.</summary>
+        public bool TalkOnly;
+        public StoryChoice[] Choices = Array.Empty<StoryChoice>();
+        /// <summary>Applied if patience runs out at the choice (null = they just leave).</summary>
+        public string TimeoutChoiceId;
+        /// <summary>An AnyCountry offer is at least the resolved country's base passport price times this.</summary>
+        public float OfferScale = 1f;
+        /// <summary>An AnyCountry beat's haggling room: reservation = resolved offer + this (0 = no extra).</summary>
+        public int ReservationOverOffer;
+
+        /// <summary>A copy to resolve tokens in (the factory's beat stays as saved).</summary>
+        public StoryBeat Clone() => (StoryBeat)MemberwiseClone();
+    }
+
+    /// <summary>A reply the player can pick in a talk-only story visit.</summary>
+    public sealed class StoryChoice
+    {
+        public string Id = "";
+        public string Text = "";
+        public string[] Reply = Array.Empty<string>();
+        /// <summary>Cash it costs (0 = free). Disabled when the cash box can't cover it.</summary>
+        public int Cost;
     }
 
     /// <summary>Handcrafted characters. Ids from 10000 up so they never collide with generated ones.</summary>
@@ -45,6 +71,20 @@ namespace LegitEnough.Sim
         public const int YoussefId = 10002;
         public const string Brothers = "brothers";
         public const string SamirBeatId = "samir";
+
+        /// <summary>
+        /// A job beat of the full game's handcrafted story (not the demo's scripted day): the brothers,
+        /// and the campaign's accountant and singer (R2). Talk-only beats never reach a verdict.
+        /// </summary>
+        public static bool IsStoryBeat(StoryBeat beat) =>
+            beat != null && !beat.TalkOnly && (beat.StoryId == Brothers || beat.StoryId == CampaignCast.Accountant || beat.StoryId == CampaignCast.Singer);
+
+        /// <summary>
+        /// Story customers always write back, and only the passport decides: no border dice, no heat roll.
+        /// The same rule as the demo's Samir (<see cref="DemoCast.SamirOutcome"/>).
+        /// </summary>
+        public static OutcomeKind Verdict(float finalQuality) =>
+            finalQuality >= Balance.StoryPassQuality ? OutcomeKind.Success : OutcomeKind.Failed;
 
         public static IEnumerable<CustomerProfile> CreateProfiles()
         {
@@ -156,5 +196,26 @@ namespace LegitEnough.Sim
             EarliestDay = earliestDay,
             ArrivalMinute = 11 * 60,
         };
+    }
+
+    /// <summary>
+    /// Every full-game story beat from one factory, so a save can store a beat as (id, earliest day,
+    /// arrival minute) and rebuild the rest (talk-only choices included).
+    /// </summary>
+    public static class StoryBeats
+    {
+        /// <summary>The beat with this id, first possible on <paramref name="earliestDay"/>; null for an unknown id.</summary>
+        public static StoryBeat Create(string beatId, int earliestDay)
+        {
+            StoryBeat b;
+            switch (beatId)
+            {
+                case StoryCast.SamirBeatId: b = StoryCast.SamirArrives(); break;
+                case "youssef": return StoryCast.BrotherArrives(earliestDay);
+                default: b = CampaignCast.Beat(beatId); break;
+            }
+            if (b != null) b.EarliestDay = earliestDay;
+            return b;
+        }
     }
 }

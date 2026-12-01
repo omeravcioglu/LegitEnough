@@ -6,7 +6,8 @@ namespace LegitEnough.Game
 {
     /// <summary>
     /// The customer's handwritten client sheet (design doc §4 "they place a folder on your
-    /// desk"). Formats are the customer's own; converting them is the player's job.
+    /// desk"). Formats are the customer's own; converting them is the player's job. A visa job adds
+    /// the TRIP block, and their own passport lies open beside the sheet.
     /// </summary>
     public sealed class SlipView : Overlay
     {
@@ -14,10 +15,20 @@ namespace LegitEnough.Game
         {
             var o = S.Orders.Get(orderId);
             var c = S.Customer(o.CustomerId);
-            var paper = Ui.El("le-slip", Root).At(560, 90, 800, 860);
+            bool visa = o.DocType == DocType.Visa && o.Host != null;
+            var paper = Ui.El("le-slip" + (visa ? " le-slip--visa" : ""), Root).At(visa ? 420 : 560, visa ? 40 : 90, 800, visa ? 990 : 860);
             paper.RegisterCallback<ClickEvent>(e => e.StopPropagation());
             Root.RegisterCallback<ClickEvent>(_ => Close());
             BuildSheet(paper, S, o, c);
+            if (visa)
+            {
+                // Their passport, open at the data page: the visa's personal fields come from here.
+                var host = new HostPassportView(S, o.Host, c);
+                // Below the toasts' corner, beside the sheet.
+                host.At(1260, 300, 560);
+                host.RegisterCallback<ClickEvent>(e => e.StopPropagation());
+                Root.Add(host);
+            }
 
             var buttons = Ui.El("le-row le-slip__buttons", paper);
             Ui.Btn("OPEN IN EDITOR", () =>
@@ -40,7 +51,26 @@ namespace LegitEnough.Game
                 Ui.Text(line.Label + ":", "le-slip__label", row);
                 Ui.Text(line.Value, "le-slip__hand", row);
             }
-            Ui.Text("(no ID. no questions.)", "le-slip__aside", lines);
+            bool visa = o.DocType == DocType.Visa;
+            Ui.Text(visa ? "(their passport is clipped to the sheet.)" : "(no ID. no questions.)", "le-slip__aside", lines);
+            if (visa && o.Trip != null && o.Trip.Count > 0)
+            {
+                Ui.Text("TRIP", "le-slip__section", paper);
+                var trip = Ui.El("le-slip__lines le-slip__trip", paper);
+                foreach (var line in o.Trip)
+                {
+                    var row = Ui.El("le-slip__row", trip);
+                    Ui.Text(line.Label + ":", "le-slip__label", row);
+                    Ui.Text(line.Value, "le-slip__hand", row);
+                }
+            }
+            if (visa && o.Host != null)
+            {
+                var pass = Ui.El("le-slip__passport", paper);
+                Ui.Text("THEIR PASSPORT", "le-slip__section", pass);
+                Ui.Text($"{o.Host.CountryName}  ·  No. {o.Host.Number}", "le-slip__jobline", pass);
+                Ui.Text($"Valid until {o.Host.Date(o.Host.Expiry)}", "le-slip__jobline", pass);
+            }
 
             var job = Ui.El("le-slip__job", paper);
             var country = s.Country(o.CountryId).Spec;
@@ -90,6 +120,12 @@ namespace LegitEnough.Game
                 Ui.Btn("CLOSE", Close, "le-btn--ghost", card);
                 return;
             }
+            var order = S.Orders.Get(page.OrderId);
+            if (page.Data.DocType == DocType.Visa)
+            {
+                VisaMenu(card, page, order, pageId);
+                return;
+            }
             Ui.Text($"PRINTED DATA PAGE  -  ORDER #{page.OrderId}", "le-h2", card);
             Ui.Text("Check it before it goes into a booklet. A booklet costs " + Labels.Money(Balance.BlankBookletCost) + ".", "le-muted", card);
             var preview = new DataPageView(S) { Data = page.Data, Smudged = page.Smudged };
@@ -109,6 +145,35 @@ namespace LegitEnough.Game
                 S.BindPage(pageId);
                 Close();
             }, "le-btn--primary", row).name = "print-bind";
+        }
+
+        /// <summary>A printed visa sticker: check it, then AFFIX it into their passport (the same BindPage command).</summary>
+        void VisaMenu(VisualElement card, PrintedPage page, Order order, int pageId)
+        {
+            Ui.Text($"PRINTED VISA STICKER  -  ORDER #{page.OrderId}", "le-h2", card);
+            Ui.Text("Check it before it goes in. A sticker costs " + Labels.Money(Balance.VisaStickerCost) + ".", "le-muted", card);
+            var preview = new VisaPageView(S) { Data = page.Data, Smudged = page.Smudged };
+            preview.AddToClassList("le-visapage--large");
+            card.Add(preview);
+            preview.Refresh();
+
+            var row = Ui.El("le-row le-row--end", card);
+            Ui.Btn("SHRED", () =>
+            {
+                S.ShredPage(pageId);
+                Close();
+            }, "le-btn--danger", row);
+            Ui.Btn("LEAVE IT", Close, "le-btn--ghost", row).name = "print-leave";
+            // A sticker for an order with no passport (a passport job) goes into a blank booklet instead.
+            string surname = order?.Host != null ? order.Host.Surname : null;
+            string label = !string.IsNullOrEmpty(surname)
+                ? $"AFFIX INTO {Labels.Normalize(surname)}'S PASSPORT"
+                : "STICK IT IN A BLANK BOOKLET";
+            Ui.Btn(label, () =>
+            {
+                S.BindPage(pageId);
+                Close();
+            }, "le-btn--primary", row).name = "print-affix";
         }
     }
 }

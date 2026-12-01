@@ -10,12 +10,12 @@ namespace LegitEnough.Game
 {
     /// <summary>
     /// The shop computer (design doc §38, §55): ORDERS, MESSAGES, the OFFICIAL-ISH 98
-    /// document editor, CLIENTS, NEWS and SHOP. The client sheet for the order being edited is
-    /// pinned beside the monitor.
+    /// document editor (passports, and visas once licensed), CLIENTS, NEWS, SHOP and, in a campaign,
+    /// R.'S BOOK. The client sheet for the order being edited is pinned beside the monitor.
     /// </summary>
     public sealed class ComputerView : Overlay
     {
-        enum App { Orders, Messages, Editor, Clients, News, Shop }
+        enum App { Orders, Messages, Editor, Clients, News, Shop, Book }
 
         readonly VisualElement _main;
         readonly VisualElement _pinned;
@@ -29,6 +29,7 @@ namespace LegitEnough.Game
         int? _clientId;
         string _key = "";
         DataPageView _preview;
+        VisaPageView _visaPreview;
         Label _printerLine;
         float _refreshTimer;
         // The current app's main scroll list, kept in place when the app re-renders itself.
@@ -56,6 +57,8 @@ namespace LegitEnough.Game
             AddNav(nav, App.Clients, "CLIENTS", "clients");
             AddNav(nav, App.News, "NEWS", "news");
             AddNav(nav, App.Shop, "SHOP", "shop");
+            // R.'s book: what's owed this week, the goal, the file on the shop (campaign only).
+            if (S.IsCampaign) AddNav(nav, App.Book, "R.'S BOOK", "book");
             _main = Ui.El("le-os-main", body);
             if (S.Computer.Tier == 1) screen.Add(new Painted(DrawScanlines, "le-monitor__scanlines"));
 
@@ -87,7 +90,8 @@ namespace LegitEnough.Game
                 _app = app;
                 Render(true);
             }, "le-os-nav__item", nav);
-            b.name = "nav-" + icon;
+            // R.'S BOOK is plain "book" (the smoke test's name); the rest keep "nav-{icon}".
+            b.name = app == App.Book ? "book" : "nav-" + icon;
             var img = UiArt.Image(UiArt.Icon(icon), 3, "le-os-nav__icon");
             img.pickingMode = PickingMode.Ignore;
             b.Add(img);
@@ -97,7 +101,7 @@ namespace LegitEnough.Game
             _navLabels[app] = l;
         }
 
-        /// <summary>The app on screen: orders, messages, editor, clients, news or shop (read by the tutorial coach).</summary>
+        /// <summary>The app on screen: orders, messages, editor, clients, news, shop or book (read by the tutorial coach).</summary>
         public string CurrentApp => _app.ToString().ToLowerInvariant();
 
         /// <summary>The order open in the editor (0: none).</summary>
@@ -110,7 +114,7 @@ namespace LegitEnough.Game
             Render(true);
         }
 
-        /// <summary>Switch app by name: orders, messages, editor, clients, news, shop.</summary>
+        /// <summary>Switch app by name: orders, messages, editor, clients, news, shop, book (campaign only).</summary>
         public void OpenApp(string name)
         {
             switch (name.ToLowerInvariant())
@@ -121,6 +125,10 @@ namespace LegitEnough.Game
                 case "clients": _app = App.Clients; break;
                 case "news": _app = App.News; break;
                 case "shop": _app = App.Shop; break;
+                case "book":
+                    if (!S.IsCampaign) return;
+                    _app = App.Book;
+                    break;
                 default: return;
             }
             Render(true);
@@ -142,6 +150,7 @@ namespace LegitEnough.Game
             if (S.IsDemo) _navLabels[App.Shop].SetTextIfChanged(S.SaleActive ? "SHOP: SALE" : "SHOP");
 
             _preview?.Refresh();
+            _visaPreview?.Refresh();
             if (_printerLine != null) _printerLine.SetTextIfChanged(PrinterLine());
 
             _refreshTimer -= dt;
@@ -172,6 +181,7 @@ namespace LegitEnough.Game
             Vector2? keep = _scroll != null && scrollKey == _scrollKey ? _scroll.scrollOffset : (Vector2?)null;
             _main.Clear();
             _preview = null;
+            _visaPreview = null;
             _printerLine = null;
             _scroll = null;
             switch (_app)
@@ -182,6 +192,7 @@ namespace LegitEnough.Game
                 case App.Clients: RenderClients(); break;
                 case App.News: RenderNews(); break;
                 case App.Shop: RenderShop(); break;
+                case App.Book: BookApp.Render(_main, Game); break;
             }
             _scrollKey = _scroll != null ? _app + ":" + (_app == App.Editor ? _orderId : null) : null;
             if (keep.HasValue && _scroll != null && keep.Value != Vector2.zero) KeepScroll(_scroll, keep.Value);
@@ -229,17 +240,19 @@ namespace LegitEnough.Game
                     {
                         k += order.Draft.CountryId + order.Draft.PhotoId + S.Photos.ForCustomer(order.CustomerId).Count;
                         k += order.Draft.Category + "" + order.Draft.Cover + order.Draft.Pages;
+                        k += "|" + order.Draft.DocType + order.Draft.Get(DocField.VisaClass) + order.Draft.Get(DocField.Entries);
                     }
-                    return k;
+                    return k + "|" + S.VisaLicensed;
                 }
                 case App.Clients: return S.Clients.Count + ":" + _clientId + ":" + S.Day;
                 case App.News: return S.News.Count + ":" + S.Day;
+                case App.Book: return BookApp.StateKey(S);
                 case App.Shop:
                 {
                     string k = S.Ledger.Cash + ":" + S.PrinterBroken + S.SaleActive;
                     foreach (var kv in S.Equipment) k += kv.Value.Id;
                     foreach (var c in S.CountryList) k += c.Owned + "" + c.HandbookOutdated;
-                    return k + (int)S.Standing.Reputation / 5;
+                    return k + (int)S.Standing.Reputation / 5 + ":" + S.VisaLicensed;
                 }
             }
             return "";
@@ -255,7 +268,11 @@ namespace LegitEnough.Game
                 return;
             }
             _pinned.Show(true);
-            var paper = Ui.El("le-slip le-slip--pinned", _pinned);
+            // A visa sheet carries the TRIP and their passport too: it gets the whole height beside the monitor.
+            bool visa = order.DocType == DocType.Visa;
+            _pinned.style.top = visa ? 26 : 110;
+            _pinned.style.height = visa ? 1040 : 820;
+            var paper = Ui.El("le-slip le-slip--pinned" + (visa ? " le-slip--visa" : ""), _pinned);
             SlipView.BuildSheet(paper, S, order, S.Customer(order.CustomerId));
             Ui.Deco("le-tape", _pinned);
         }
@@ -277,7 +294,7 @@ namespace LegitEnough.Game
                     var c = S.Customer(o.CustomerId);
                     Ui.Text("#" + o.Id, "le-os-cell", row);
                     Ui.Text(c.Identity.Surname + ", " + CustomerGenerator.TitleCase(c.Identity.GivenNames), "le-os-cell", row);
-                    Ui.Text(S.Country(o.CountryId).Spec.Name.ToUpperInvariant(), "le-os-cell", row);
+                    Ui.Text(S.Country(o.CountryId).Spec.Name.ToUpperInvariant() + (o.DocType == DocType.Visa ? " VISA" : ""), "le-os-cell", row);
                     var statusCell = Ui.El("le-os-cell", row);
                     Ui.Text(StatusText(o.Status), "le-os-chip le-os-chip--" + ChipKind(o.Status), statusCell);
                     bool late = S.Now > o.Deadline;
@@ -302,7 +319,7 @@ namespace LegitEnough.Game
                 var row = Ui.El("le-os-row", _main);
                 Ui.Text("#" + o.Id, "le-os-cell", row);
                 Ui.Text(c.Identity.Surname, "le-os-cell", row);
-                Ui.Text(S.Country(o.CountryId).Spec.Name.ToUpperInvariant(), "le-os-cell", row);
+                Ui.Text(S.Country(o.CountryId).Spec.Name.ToUpperInvariant() + (o.DocType == DocType.Visa ? " VISA" : ""), "le-os-cell", row);
                 Ui.Text("paid " + Labels.Money(o.Paid), "le-os-cell", row);
                 Ui.Text(o.DeliveredAt.HasValue ? "day " + o.DeliveredAt.Value.Day : "", "le-os-cell", row);
                 Ui.Text(outcome, "le-os-cell" + (o.Outcome == OutcomeKind.Failed ? " le-os-bad" : o.Outcome == OutcomeKind.Success ? " le-os-good" : ""), row);
@@ -390,7 +407,7 @@ namespace LegitEnough.Game
             foreach (var o in open)
             {
                 int id = o.Id;
-                var b = Ui.Btn($"#{o.Id} {S.Customer(o.CustomerId).Identity.Surname}", () =>
+                var b = Ui.Btn($"#{o.Id} {S.Customer(o.CustomerId).Identity.Surname}" + (o.DocType == DocType.Visa ? " (VISA)" : ""), () =>
                 {
                     _orderId = id;
                     Render(true);
@@ -406,8 +423,10 @@ namespace LegitEnough.Game
             var right = Ui.El("le-os-preview", cols);
 
             // 1. Template. The blocks below carry names ("editor-...") the tutorial points at.
+            bool visa = !S.IsDemo && S.VisaLicensed && draft.DocType == DocType.Visa;
             Section(form, "1. TEMPLATE");
             if (S.IsDemo) DemoTemplates(form, draft);
+            else if (visa) VisaTemplates(form, draft);
             else
             {
                 var tpl = Ui.El("le-row le-row--wrap", form);
@@ -416,9 +435,32 @@ namespace LegitEnough.Game
                     if (c.Owned) TemplateButton(tpl, draft, c);
             }
             var typeRow = Ui.El("le-row", form);
-            Ui.Btn("PASSPORT", () => { }, "le-os-btn le-os-btn--selected", typeRow);
-            if (S.IsDemo) LockedButton(typeRow, "VISA", "Visas are").name = "editor-visa";
-            else Ui.Btn("VISA (not licensed)", () => { }, "le-os-btn", typeRow).SetEnabled(false);
+            if (S.IsDemo)
+            {
+                Ui.Btn("PASSPORT", () => { }, "le-os-btn le-os-btn--selected", typeRow);
+                LockedButton(typeRow, "VISA", "Visas are").name = "editor-visa";
+            }
+            else if (!S.VisaLicensed)
+            {
+                // Same footprint as before the license existed (the trailer and store shots film it).
+                Ui.Btn("PASSPORT", () => { }, "le-os-btn le-os-btn--selected", typeRow);
+                Ui.Btn("VISA (not licensed)", () =>
+                {
+                    Game.Toasts.Show("Visas need the VISA LICENSE (SHOP, reputation " + Balance.VisaLicenseReputation + ").", "");
+                    Sfx.Play(SfxId.Error, 0.4f);
+                }, "le-os-btn", typeRow).name = "editor-visa";
+            }
+            else
+            {
+                DocTypeButton(typeRow, draft, DocType.Passport, "PASSPORT", "editor-type-passport");
+                DocTypeButton(typeRow, draft, DocType.Visa, "VISA", "editor-type-visa");
+            }
+
+            if (visa)
+            {
+                RenderVisaEditor(form, right, order, draft);
+                return;
+            }
 
             // 2. Format.
             var format = Ui.El(null, form);
@@ -555,6 +597,179 @@ namespace LegitEnough.Game
 
         static void Section(VisualElement parent, string title) => Ui.Text(title, "le-os-h2", parent);
 
+        /// <summary>PASSPORT / VISA in the type row once licensed: switches what this draft is.</summary>
+        void DocTypeButton(VisualElement row, DocumentDraft draft, DocType type, string label, string name)
+        {
+            var b = Ui.Btn(label, () =>
+            {
+                if (draft.DocType == type) return;
+                draft.DocType = type;
+                Sfx.Play(SfxId.Click, 0.6f);
+                Render(true);
+            }, "le-os-btn", row);
+            b.name = name;
+            b.EnableInClassList("le-os-btn--selected", draft.DocType == type);
+        }
+
+        /// <summary>Visa templates: owned sections whose country issues visas, named "tpl-{id}" like passports.</summary>
+        void VisaTemplates(VisualElement form, DocumentDraft draft)
+        {
+            var tpl = Ui.El("le-row le-row--wrap", form);
+            tpl.name = "editor-template";
+            var none = new List<string>();
+            bool any = false;
+            foreach (var c in S.CountryList)
+            {
+                if (!c.Owned) continue;
+                if (c.Spec.Visa == null)
+                {
+                    none.Add(c.Spec.Name);
+                    continue;
+                }
+                TemplateButton(tpl, draft, c);
+                any = true;
+            }
+            if (!any) Ui.Text("No visa templates yet: buy France, Germany, the UK, the US, Japan or the UAE in the SHOP.", "le-os-muted", form);
+            if (none.Count > 0) Ui.Text("No visa work: " + string.Join(", ", none) + ".", "le-os-muted le-visa-none", form);
+            Ui.Text("Template = where they're GOING, not the passport they hold.", "le-os-muted", form);
+        }
+
+        /// <summary>The editor's visa form: class and entries, data from their passport, photo, sticker preview.</summary>
+        void RenderVisaEditor(VisualElement form, VisualElement right, Order order, DocumentDraft draft)
+        {
+            var spec = S.Country(draft.CountryId)?.Spec;
+            var visa = spec?.Visa;
+
+            // 2. Class.
+            var format = Ui.El(null, form);
+            format.name = "editor-format";
+            Section(format, "2. CLASS");
+            if (visa == null)
+            {
+                Ui.Text("Pick a visa template first: every country has its own classes.", "le-os-muted", format);
+            }
+            else
+            {
+                var clsRow = Ui.El("le-row le-row--wrap", format);
+                Ui.Text("CLASS", "le-os-label", clsRow);
+                string picked = Labels.Normalize(draft.Get(DocField.VisaClass));
+                foreach (var cls in visa.Classes)
+                {
+                    string code = cls.Code;
+                    var b = Ui.Btn(code, () =>
+                    {
+                        draft.Set(DocField.VisaClass, code);
+                        Render(true);
+                    }, "le-os-btn le-os-btn--small", clsRow);
+                    b.name = "visa-class-" + code;
+                    b.EnableInClassList("le-os-btn--selected", picked == Labels.Normalize(code));
+                }
+                var entRow = Ui.El("le-row le-row--wrap", format);
+                Ui.Text("ENTRIES", "le-os-label", entRow);
+                string entries = Labels.Normalize(draft.Get(DocField.Entries));
+                foreach (VisaEntries e in Enum.GetValues(typeof(VisaEntries)))
+                {
+                    string v = Labels.Of(e);
+                    var b = Ui.Btn(v, () =>
+                    {
+                        draft.Set(DocField.Entries, v);
+                        Render(true);
+                    }, "le-os-btn le-os-btn--small", entRow);
+                    b.name = "visa-entries-" + v.ToLowerInvariant();
+                    b.EnableInClassList("le-os-btn--selected", entries == v);
+                }
+                Ui.Text("The class goes by the 'Why' on their sheet. The handbook's VISA page says which.", "le-os-muted", format);
+            }
+
+            // 3. Data, copied from their passport.
+            var data = Ui.El(null, form);
+            data.name = "editor-data";
+            Section(data, "3. DATA");
+            if (visa == null)
+            {
+                Ui.Text("Pick a visa template first: the fields depend on it.", "le-os-muted", data);
+            }
+            else
+            {
+                Ui.Text("Copy it from THEIR PASSPORT (beside the sheet), not from the sheet.", "le-os-muted", data);
+                if (S.Computer.ImportsNames || S.Computer.AutoFormatsDates)
+                {
+                    var tools = Ui.El("le-row", data);
+                    if (S.Computer.ImportsNames)
+                        Ui.Btn("IMPORT NAMES", () =>
+                        {
+                            S.ImportNames(order.Id);
+                            Render(true);
+                        }, "le-os-btn le-os-btn--small", tools);
+                    if (S.Computer.AutoFormatsDates)
+                        Ui.Btn("FORMAT DATES", () =>
+                        {
+                            S.AutoFormatDates(order.Id);
+                            Render(true);
+                        }, "le-os-btn le-os-btn--small", tools);
+                }
+                foreach (var f in visa.PersonalFields) FieldEditor(data, draft, f);
+                Ui.Text("Dates: the visa template's format. VALID FROM = the day they travel.", "le-os-muted", data);
+                TextFor(draft, DocField.ValidFrom, Ui.El("le-row", data));
+                TextFor(draft, DocField.ValidUntil, Ui.El("le-row", data));
+                var numRow = Ui.El("le-row", data);
+                var numField = TextFor(draft, DocField.DocumentNumber, Labels.OfVisa(DocField.DocumentNumber), numRow);
+                numField.AddToClassList("le-os-input--num");
+                Ui.Btn("GENERATE", () =>
+                {
+                    numField.value = S.GenerateDocumentNumber(order.Id);
+                }, "le-os-btn le-os-btn--small le-os-btn--fixed", numRow).name = "editor-docnumber";
+            }
+
+            // 4. Photo (the visa's own photo rules).
+            var photoBlock = Ui.El(null, form);
+            photoBlock.name = "editor-photo";
+            Section(photoBlock, "4. PHOTO");
+            var photos = S.Photos.ForCustomer(order.CustomerId);
+            if (photos.Count == 0) Ui.Text("No kept photos of this client yet. Photograph them at the stool.", "le-os-muted", photoBlock);
+            else if (photos.Count > 1) Ui.Text("Newest first. Click the one that goes on the visa.", "le-os-muted", photoBlock);
+            var photoRow = Ui.El("le-row le-row--wrap", photoBlock);
+            for (int pi = photos.Count - 1; pi >= 0; pi--)
+            {
+                var ph = photos[pi];
+                var holder = Ui.El("le-os-photo le-clickable", photoRow);
+                holder.name = "editor-photo-" + ph.Id;
+                bool inUse = draft.PhotoId == ph.Id;
+                holder.EnableInClassList("le-os-photo--selected", inUse);
+                var thumb = new PortraitView("le-thumb") { Capture = ph };
+                thumb.pickingMode = PickingMode.Ignore;
+                holder.Add(thumb);
+                thumb.View = ph.Crop;
+                if (photos.Count > 1 && (inUse || pi == photos.Count - 1))
+                {
+                    var tag = Ui.Text(inUse ? "IN USE" : "NEWEST", "le-os-photo__tag", holder);
+                    tag.pickingMode = PickingMode.Ignore;
+                }
+                int pid = ph.Id;
+                holder.RegisterCallback<ClickEvent>(_ =>
+                {
+                    draft.PhotoId = pid;
+                    Sfx.Play(SfxId.Click, 0.6f);
+                    Render(true);
+                });
+            }
+            if (photos.Count > 0)
+                Ui.Text("Visa photos have their own rules. Want a better one? Close the computer and click the photo corner.", "le-os-muted", photoBlock);
+
+            // Sticker preview + print.
+            Ui.Text("PREVIEW", "le-os-label", right);
+            _visaPreview = new VisaPageView(S) { Data = draft };
+            right.Add(_visaPreview);
+            _visaPreview.Refresh();
+            var printRow = Ui.El("le-row", right);
+            Ui.Btn($"PRINT STICKER  ({Labels.Money(Balance.PrintCost)})", () =>
+            {
+                if (S.PrintDraft(order.Id) != null) Sfx.Play(SfxId.Key);
+            }, "le-os-btn le-os-btn--primary", printRow).name = "editor-print";
+            _printerLine = Ui.Text(PrinterLine(), "le-os-muted", right);
+            Ui.Text("Nothing is checked for you. Read it over before you print.", "le-os-muted", right);
+        }
+
         /// <summary>An owned country's template button, named "tpl-{id}".</summary>
         void TemplateButton(VisualElement parent, DocumentDraft draft, CountryState c)
         {
@@ -672,7 +887,12 @@ namespace LegitEnough.Game
 
         TextField TextFor(DocumentDraft draft, DocField f, VisualElement parent)
         {
-            var tf = new TextField(Labels.Of(f)) { value = draft.Get(f), maxLength = 40 };
+            return TextFor(draft, f, Labels.Of(f), parent);
+        }
+
+        TextField TextFor(DocumentDraft draft, DocField f, string label, VisualElement parent)
+        {
+            var tf = new TextField(label) { value = draft.Get(f), maxLength = 40 };
             tf.AddToClassList("le-os-input");
             tf.RegisterValueChangedCallback(evt => draft.Set(f, evt.newValue));
             tf.RegisterCallback<KeyDownEvent>(_ => Sfx.Play(SfxId.Key, 0.35f, UnityEngine.Random.Range(0.9f, 1.15f)));
@@ -712,7 +932,7 @@ namespace LegitEnough.Game
             {
                 var c = S.Customer(rec.CustomerId);
                 var top = Ui.El("le-row", detail);
-                var face = new PortraitView("le-os-face") { Capture = MugShot(c), ShowGrain = false };
+                var face = new PortraitView("le-os-face") { Capture = ClientFace.MugShot(c), ShowGrain = false };
                 face.pickingMode = PickingMode.Ignore;
                 top.Add(face);
                 var info = Ui.El("le-col", top);
@@ -726,21 +946,6 @@ namespace LegitEnough.Game
             }
             else Ui.Text("Select a client.", "le-os-muted", detail);
         }
-
-        static PhotoCapture MugShot(CustomerProfile c) => new PhotoCapture
-        {
-            Id = c.Id,
-            CustomerId = c.Id,
-            Look = c.Look,
-            Pose = HeadPose.Center,
-            Expression = c.Behavior.Resting,
-            Glasses = new List<GlassesStyle>(c.Look.Glasses),
-            HatOn = c.Look.Hat != HatStyle.None,
-            Backdrop = Backdrop.LightGray,
-            Zoom = 2f,
-            PanY = 0.3f,
-            SensorHeightPx = 2000,
-        };
 
         // ================================================================== NEWS
 
@@ -854,6 +1059,7 @@ namespace LegitEnough.Game
             if (S.IsDemo) HandbookSections(scroll, fullGame);
             EquipmentSection(scroll);
             if (!S.IsDemo) HandbookSections(scroll, fullGame);
+            if (!S.IsDemo && S.Rules.Visas) VisaLicenseSection(scroll);
 
             // Demo: the full-game sections after everything you can buy, then the visa license.
             if (fullGame.Count > 0) Section(scroll, "IN THE FULL GAME");
@@ -889,6 +1095,36 @@ namespace LegitEnough.Game
                 }, "le-os-btn", row);
                 b.SetEnabled(S.Ledger.Cash >= Balance.PrinterRepairCost);
             }
+        }
+
+        /// <summary>
+        /// LICENSES (full game): the VISA LICENSE row. Its BUY button is "shop-buy-VISA"; once owned the row
+        /// says where the visa pages are and has no button.
+        /// </summary>
+        void VisaLicenseSection(VisualElement scroll)
+        {
+            Section(scroll, "LICENSES");
+            var row = Ui.El("le-os-shoprow le-os-shoprow--license", scroll);
+            row.name = "shop-license-VISA";
+            var pics = Ui.El("le-os-shoppics", row);
+            pics.Add(UiArt.Image(UiArt.VisaLicense(), 2, "le-os-product"));
+            var col = Ui.El("le-col", row);
+            Ui.Text("VISA LICENSE", "le-os-text le-os-strong", col);
+            if (S.VisaLicensed)
+            {
+                Ui.Text("Licensed. Visa pages are in the France, Germany, United Kingdom, United States, Japan and UAE sections.", "le-os-muted le-os-good", col);
+                return;
+            }
+            Ui.Text("Visas for people who already have a passport. Their passport, our sticker. Less heat than a passport, less money too.", "le-os-muted", col);
+            bool trusted = S.Standing.Reputation >= Balance.VisaLicenseReputation;
+            if (!trusted) Ui.Text($"Nobody trusts you with visas yet. Reputation {Balance.VisaLicenseReputation}.", "le-os-muted", col);
+            var b = Ui.Btn("BUY " + Labels.Money(Balance.VisaLicensePrice), () =>
+            {
+                if (!S.BuyVisaLicense()) Game.Toasts.Show("Can't afford it.", "bad");
+                Render(true);
+            }, "le-os-btn", row);
+            b.name = "shop-buy-VISA";
+            b.SetEnabled(trusted && S.Ledger.Cash >= Balance.VisaLicensePrice);
         }
 
         /// <summary>The running sale as a percentage, read off the dearest item (prices round to $25).</summary>
@@ -983,7 +1219,8 @@ namespace LegitEnough.Game
                 string cid = c.Id;
                 if (c.Owned)
                 {
-                    Ui.Text($"{c.Spec.Name.ToUpperInvariant()} - rules changed (day {c.LastRuleChangeDay})", "le-os-text le-os-strong", col);
+                    string what = c.LastRuleChangeVisa ? "visa rules changed" : "rules changed";
+                    Ui.Text($"{c.Spec.Name.ToUpperInvariant()} - {what} (day {c.LastRuleChangeDay})", "le-os-text le-os-strong", col);
                     Ui.Text("Your binder is out of date.", "le-os-bad", col);
                     var b = Ui.Btn("UPDATE " + Labels.Money(Balance.HandbookUpdateCost), () =>
                     {
@@ -1051,9 +1288,10 @@ namespace LegitEnough.Game
     /// <summary>
     /// The demo's FULL GAME look, shared by the computer and the handbook: padlocks, greyed flags
     /// and products, the red stamp, and the wishlist nudge when something locked is clicked.
-    /// Buffers are drawn once and reused (each image still gets its own texture).
+    /// Buffers are drawn once and reused (each image still gets its own texture). Public: the demo
+    /// smoke test (another assembly) checks the nudge's store line after the launch flip.
     /// </summary>
-    internal static class FullGameLocks
+    public static class FullGameLocks
     {
         static PixelBuffer _padlock;
         static PixelBuffer _badge;
@@ -1125,13 +1363,13 @@ namespace LegitEnough.Game
         }
 
         /// <summary>
-        /// "Japan is" → "Japan is in the full game. Wishlist us on Steam!" Once per burst of clicks. A toast
+        /// "Japan is" → "Japan is in the full game." plus the store line (<see cref="StoreLinks.ToastTail"/>). Once per burst of clicks. A toast
         /// fits one line of about 50 characters: longer subjects ("United Kingdom is") drop the wishlist
         /// line rather than wrap (the locked pages and the demo end still carry it).
         /// </summary>
         public static void Nudge(GameRoot game, string subject)
         {
-            string text = subject + " in the full game. Wishlist us on Steam!";
+            string text = subject + " in the full game." + StoreLinks.ToastTail;
             if (text.Length > MaxToastChars) text = subject + " in the full game.";
             if (text == _lastNudge && Time.unscaledTime - _lastNudgeAt < 1.5f) return;
             _lastNudge = text;

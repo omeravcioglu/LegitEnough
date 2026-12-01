@@ -23,10 +23,15 @@ namespace LegitEnough.Game
         public static GameRoot Instance { get; private set; }
 
         /// <summary>
-        /// The player build is the demo. The trailer and store harnesses set this to false
-        /// before the first session is made, so they film the full game as before.
+        /// Which edition this player is. A build made with the LE_FULL define (build-full*.ps1) is the
+        /// full game; without it, the demo. In the Editor the "Play Full Game in Editor" switch flips it at
+        /// Awake, and the batch harnesses (smoke test, trailer, store shots) set it before the first session.
         /// </summary>
+#if LE_FULL
+        public static bool DemoBuild = false;
+#else
         public static bool DemoBuild = true;
+#endif
 
         public GameSession Session { get; private set; }
         public VisualElement Stage { get; private set; }
@@ -36,12 +41,18 @@ namespace LegitEnough.Game
         public AchievementService Achievements { get; private set; }
         /// <summary>The unlock banners (above the toasts).</summary>
         public AchievementToasts AchToasts { get; private set; }
-        /// <summary>R.'s Day-1 notes (demo only; it stays hidden otherwise).</summary>
+        /// <summary>R.'s Day-1 notes (Day 1 of a guided game; it stays hidden otherwise).</summary>
         public TutorialCoach Coach { get; private set; }
         public bool ShowHints = true;
 
-        /// <summary>True while a menu screen owns the stage: the splash, the title or the demo end.</summary>
-        public bool MenuUp => Find<SplashView>() != null || Find<TitleView>() != null || Find<DemoEndView>() != null;
+        /// <summary>
+        /// True while a menu screen owns the stage: the splash, the title, the demo end, or any
+        /// overlay that says it is a menu (<see cref="Overlay.IsMenu"/>: the campaign's end screens, NEW BUSINESS).
+        /// </summary>
+        public bool MenuUp => Find<SplashView>() != null || Find<TitleView>() != null || Find<DemoEndView>() != null || AnyMenuOverlay();
+
+        /// <summary>FAST WAIT is running the clock at 2x this frame (the shop shows a tag by the clock).</summary>
+        public bool SimSpeedActive { get; private set; }
 
         UIDocument _doc;
         VisualElement _root;
@@ -51,6 +62,10 @@ namespace LegitEnough.Game
         readonly List<Overlay> _overlays = new List<Overlay>();
         bool _reportShown;
         int _startCardDay;
+        /// <summary>The session is being played (no title over it): only then do autosaves happen.</summary>
+        bool _inPlay;
+        /// <summary>SAVE &amp; QUIT already saved: OnApplicationQuit doesn't save again.</summary>
+        bool _savedForQuit;
 
         public Overlay Top => _overlays.Count > 0 ? _overlays[_overlays.Count - 1] : null;
 
@@ -58,12 +73,24 @@ namespace LegitEnough.Game
 
         void Awake()
         {
+            // Relaunching through Steam (SteamBoot): this process quits at the end of the frame.
+            if (GamePlatform.Restarting)
+            {
+                enabled = false;
+                return;
+            }
+            GameLog.Init();
             Instance = this;
 #if UNITY_EDITOR
             // Developers play the full game in the Editor through an EditorPrefs switch, never by
             // editing DemoBuild. Batch harnesses (smoke test, trailer, store shots) set it themselves.
             if (!Application.isBatchMode && UnityEditor.EditorPrefs.GetBool("LegitEnough.PlayFullGameInEditor", false)) DemoBuild = false;
 #endif
+            // The platform first (Steam in the full game; nothing in the demo or batch runs): the
+            // settings ask it whether this is a Deck.
+            GamePlatform.Init(DemoBuild);
+            GamePlatform.Current.OverlayOpened += PauseShift;
+            GameLog.BootLine(DemoBuild);
             GameSettings.ApplyFrameCap();
             if (FindFirstObjectByType<AudioListener>() == null) gameObject.AddComponent<AudioListener>();
             gameObject.AddComponent<SfxPlayer>();
@@ -85,15 +112,23 @@ namespace LegitEnough.Game
 
         void OnApplicationQuit()
         {
+            if (Session == null) return; // never booted (relaunching through Steam)
+            // Quitting in a quiet moment keeps everything; with customers inside, the last autosave stands.
+            if (!_savedForQuit) Autosave("quit");
             Achievements?.Shutdown();
+            GameLog.QuitLine(Session.Day);
         }
 
         void OnDestroy()
         {
+            GamePlatform.Current.OverlayOpened -= PauseShift;
             if (Instance == this) Instance = null;
         }
 
-        /// <summary>Alt-tab (or the store page opening) during a shift stops the clock behind PAUSED.</summary>
+        /// <summary>
+        /// Alt-tab (or the store page opening) during a shift stops the clock behind PAUSED. The Steam
+        /// overlay (Shift+Tab, the Deck's Steam button) does the same through <see cref="GamePlatform"/>.
+        /// </summary>
         void OnApplicationFocus(bool hasFocus)
         {
             if (hasFocus || Application.isBatchMode || Application.isEditor) return;
@@ -143,13 +178,23 @@ namespace LegitEnough.Game
             if (sheet != null) _root.styleSheets.Add(sheet);
             else Debug.LogWarning("LegitEnough: Main.uss not found in Resources/LegitEnough/UI.");
             // The demo's screens, locks and tutorial notes each keep their own sheet.
-            foreach (var extra in new[] { "DemoBoot", "DemoLocks", "DemoTutorial", "Achievements", "Crop" })
+            // The campaign, visas and larger text (le-root--legible) have theirs too; Main.uss stays as it is.
+            foreach (var extra in new[] { "DemoBoot", "DemoLocks", "DemoTutorial", "Achievements", "Crop", "Campaign", "Visas", "Legible" })
             {
                 var more = Resources.Load<StyleSheet>("LegitEnough/UI/" + extra);
                 if (more != null) _root.styleSheets.Add(more);
             }
             _root.AddToClassList("le-root");
+            ApplyLegible();
             _root.RegisterCallback<GeometryChangedEvent>(_ => LayoutStage());
+            // A focused text field asks the platform for its on-screen keyboard (Steam Deck).
+            GamePlatform.AttachTextInput(_root);
+        }
+
+        /// <summary>LARGER TEXT: the small labels go up to 24px (Legible.uss). Called again when the setting changes.</summary>
+        public void ApplyLegible()
+        {
+            _root?.EnableInClassList("le-root--legible", GameSettings.LargerText);
         }
 
         /// <summary>
@@ -170,11 +215,88 @@ namespace LegitEnough.Game
             Stage.style.top = Mathf.Round(Mathf.Max(0f, r.height - StageHeight) * 0.5f * px) / px;
         }
 
-        public void NewGame(ulong seed)
+        /// <summary>The sandbox (tests, harnesses, the backdrop behind the title) or the demo.</summary>
+        public void NewGame(ulong seed) => NewGame(seed, null);
+
+        /// <summary>
+        /// A new session with these rules (NEW BUSINESS passes a campaign). Null keeps the plain
+        /// behaviour: the demo in a demo build, else the full-game sandbox.
+        /// </summary>
+        public void NewGame(ulong seed, GameRules rules)
+        {
+            GameSession session;
+            if (rules != null) session = new GameSession(seed, rules);
+            else session = DemoBuild ? new GameSession(seed, GameRules.Demo()) : new GameSession(seed);
+            BeginSession(session);
+            Debug.Log($"LEGIT ENOUGH: new game ({DescribeRules(Session.Rules, Session.IsDemo)}), seed {seed}");
+        }
+
+        /// <summary>"demo" / "full" plus what the rules switch on, for the log.</summary>
+        static string DescribeRules(GameRules r, bool demo)
+        {
+            string s = demo ? "demo" : "full";
+            if (r == null) return s;
+            if (r.Campaign) s += r.EasyBook ? ", campaign (easy)" : ", campaign";
+            if (r.Tutorial && !demo) s += ", tutorial";
+            if (!demo && !r.Visas) s += ", no visas";
+            return s;
+        }
+
+        /// <summary>
+        /// CONTINUE: plays a campaign loaded from the save. The night report or the morning card opens
+        /// by itself (DayFlow); a save from a quiet moment of the open day starts behind PAUSED.
+        /// </summary>
+        public void ContinueGame(GameSession loaded)
+        {
+            if (loaded == null) return;
+            BeginSession(loaded);
+            Debug.Log($"LEGIT ENOUGH: continuing Day {Session.Day} ({Session.Phase}), seed {Session.Seed}");
+            // Its card (or PAUSED) goes up before the first frame, so the campaign resumes from the very
+            // moment it was saved: no unpaused tick in between.
+            _inPlay = true;
+            if (Session.Phase == DayPhase.Closed)
+            {
+                _reportShown = true;
+                Open(new DayReportView(this));
+            }
+            else if (Session.Phase == DayPhase.Morning)
+            {
+                _startCardDay = Session.Day;
+                Open(new DayStartView(this));
+            }
+            else Open(new PauseView(this));
+        }
+
+        /// <summary>
+        /// Saves the campaign now if it can be saved (full game, empty shop, nobody on the stool) and
+        /// a campaign is really being played (never the untouched one behind the title). Never throws.
+        /// </summary>
+        public bool Autosave(string why)
+        {
+            if (Session == null || Session.IsDemo || !_inPlay || MenuUp || !SaveSystem.Enabled) return false;
+            if (!SaveSystem.TrySave(Session, out string error))
+            {
+                if (Session.CanSave()) Debug.LogWarning($"LEGIT ENOUGH: autosave ({why}) failed: {error}");
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>SAVE &amp; QUIT: saves (when the shop is quiet), then quits.</summary>
+        public void SaveAndQuit()
+        {
+            Autosave("save & quit");
+            _savedForQuit = true;
+            QuitGame();
+        }
+
+        void BeginSession(GameSession session)
         {
             foreach (var o in _overlays.ToArray()) CloseOverlay(o);
             _root.Clear();
-            Session = DemoBuild ? new GameSession(seed, GameRules.Demo()) : new GameSession(seed);
+            Session = session;
+            _inPlay = false;
+            _savedForQuit = false;
             Achievements?.Attach(Session);
             Stage = Ui.El("le-stage", _root).At(0, 0, StageWidth, StageHeight);
             Shop = new ShopView(this, Stage);
@@ -190,7 +312,6 @@ namespace LegitEnough.Game
             _reportShown = false;
             _startCardDay = 0;
             LayoutStage();
-            Debug.Log($"LEGIT ENOUGH: new game ({(Session.IsDemo ? "demo" : "full")}), seed {seed}");
         }
 
         // ------------------------------------------------------------------ overlays
@@ -215,6 +336,13 @@ namespace LegitEnough.Game
             foreach (var o in _overlays)
                 if (o is T t) return t;
             return null;
+        }
+
+        bool AnyMenuOverlay()
+        {
+            foreach (var o in _overlays)
+                if (o.IsMenu) return true;
+            return false;
         }
 
         public void ToggleHandbook(string countryId = null)
@@ -248,12 +376,13 @@ namespace LegitEnough.Game
             if (Session == null) return;
             float dt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
             GameSettings.Poll();
+            GamePlatform.Tick();
             HandleKeys();
 
             bool paused = false;
             foreach (var o in _overlays) paused |= o.PausesGame;
             Session.Paused = paused;
-            Session.Tick(dt);
+            Session.Tick(dt * SimSpeed());
             foreach (var e in Session.DrainEvents()) OnSimEvent(e);
             Achievements?.Tick(this, dt);
 
@@ -265,6 +394,28 @@ namespace LegitEnough.Game
             DayFlow();
             // After DayFlow: a day card opened this frame is already on top when the banner decides.
             AchToasts?.Tick(dt);
+        }
+
+        /// <summary>
+        /// FAST WAIT: the sim clock runs 2x while the shop is open (or after hours) with nobody inside
+        /// and no screen open. The door opening brings a visitor, and every screen (computer, camera,
+        /// papers) is an overlay, so pickup deadlines never run fast while you work. Shop and overlay
+        /// animations keep real time.
+        /// </summary>
+        float SimSpeed()
+        {
+            bool fast = GameSettings.FastWait && Top == null && !Session.Paused
+                && (Session.Phase == DayPhase.Open || Session.Phase == DayPhase.AfterHours)
+                && !AnyoneInside();
+            SimSpeedActive = fast;
+            return fast ? 2f : 1f;
+        }
+
+        bool AnyoneInside()
+        {
+            foreach (var v in Session.Visits)
+                if (v.Phase != VisitPhase.Gone) return true;
+            return false;
         }
 
         /// <summary>
@@ -288,17 +439,22 @@ namespace LegitEnough.Game
         void DayFlow()
         {
             // The title and the demo-end screen own the stage: no day cards over them.
-            if (Find<TitleView>() != null || Find<DemoEndView>() != null) return;
+            if (Find<TitleView>() != null || Find<DemoEndView>() != null || AnyMenuOverlay()) return;
+            _inPlay = true;
             if (Session.Phase == DayPhase.Closed && !_reportShown)
             {
                 _reportShown = true;
                 foreach (var o in _overlays.ToArray()) CloseOverlay(o);
+                // Autosave as the night report opens (the full game; the demo never saves).
+                Autosave("night");
                 Open(new DayReportView(this));
             }
             if (Session.Phase == DayPhase.Morning && _startCardDay != Session.Day)
             {
                 _startCardDay = Session.Day;
                 _reportShown = false;
+                // And as the morning card opens: quitting during the day resumes from this morning.
+                Autosave("morning");
                 Open(new DayStartView(this));
             }
         }
@@ -342,8 +498,10 @@ namespace LegitEnough.Game
             // Development shortcuts (never in a release build).
             if (kb.f5Key.wasPressedThisFrame)
             {
-                Session.DebugSpawnWalkIn();
-                Toasts.Show("[dev] walk-in customer");
+                // Shift+F5: a walk-in who wants a visa (full game).
+                bool visa = kb.shiftKey.isPressed && !Session.IsDemo;
+                Session.DebugSpawnWalkIn(visa: visa);
+                Toasts.Show(visa ? "[dev] visa walk-in" : "[dev] walk-in customer");
             }
             if (kb.f6Key.wasPressedThisFrame)
             {
@@ -382,13 +540,22 @@ namespace LegitEnough.Game
                     break;
                 case SimEventType.PagePrinted:
                     Sfx.Play(SfxId.PrinterDone);
-                    Toasts.Show(guided ? "Page printed." : "Page printed. Click it in the printer tray to bind it.");
+                    if (Session.Orders.Get(e.OrderId)?.DocType == DocType.Visa)
+                        Toasts.Show(guided ? "Sticker printed." : "Sticker printed. Click it in the printer tray to affix it.");
+                    else Toasts.Show(guided ? "Page printed." : "Page printed. Click it in the printer tray to bind it.");
                     break;
                 case SimEventType.PrinterJammed:
                     Sfx.Play(SfxId.Jam);
                     Toasts.Show("PRINTER JAM. Click the printer.", "bad");
                     break;
                 case SimEventType.DocumentBound:
+                    if (IsAffixedVisa(e.Amount))
+                    {
+                        // A sticker going into their passport: paper, not the binder's stamp.
+                        Sfx.Play(SfxId.Paper, 0.7f, 1.4f);
+                        Toasts.Show(guided ? "Visa affixed." : "Visa affixed. Check it, then drag the passport to the customer.");
+                        break;
+                    }
                     Sfx.Play(SfxId.Stamp);
                     Toasts.Show(guided ? "Booklet bound." : "Booklet bound. Check it, then drag it to the customer.");
                     break;
@@ -429,7 +596,28 @@ namespace LegitEnough.Game
                 case SimEventType.Toast:
                     Toasts.Show(DemoToast(e.Text));
                     break;
+                // R.'s book (campaign). A raid has no toast: the morning card owns it.
+                case SimEventType.BookPaid:
+                    Sfx.Play(SfxId.Cash, 0.5f, 0.7f);
+                    Toasts.Show("R. took " + Labels.Money(e.Amount) + " from the cash box.");
+                    break;
+                case SimEventType.GoalMet:
+                    Sfx.Play(SfxId.Notify, 0.6f, 1.2f);
+                    Toasts.Show("R.'s goal done. " + Labels.Money(e.Amount) + " off Sunday.", "good");
+                    break;
+                case SimEventType.UndercoverRevealed:
+                    Sfx.Play(SfxId.Error, 0.5f);
+                    Toasts.Show("Not a customer.", "bad");
+                    break;
             }
+        }
+
+        /// <summary>A just-bound document that is a visa sticker in someone's passport.</summary>
+        bool IsAffixedVisa(int docId)
+        {
+            foreach (var d in Session.DeskDocuments)
+                if (d.Id == docId) return d.Host != null;
+            return false;
         }
 
         /// <summary>
@@ -439,8 +627,8 @@ namespace LegitEnough.Game
         string DemoToast(string text)
         {
             if (!Session.IsDemo || string.IsNullOrEmpty(text)) return text;
-            if (text.EndsWith(" is in the full game.", StringComparison.Ordinal) && text.IndexOf("Wishlist", StringComparison.Ordinal) < 0)
-                return text + " Wishlist us on Steam!";
+            if (text.EndsWith(" is in the full game.", StringComparison.Ordinal) && text.IndexOf(StoreLinks.ToastTail.Trim(), StringComparison.Ordinal) < 0)
+                return text + StoreLinks.ToastTail;
             return text;
         }
 
@@ -460,6 +648,8 @@ namespace LegitEnough.Game
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
         {
+            // Relaunching through Steam (SteamBoot): this process builds nothing and quits.
+            if (GamePlatform.Restarting) return;
             if (UnityEngine.Object.FindFirstObjectByType<GameRoot>() != null) return;
             var go = new GameObject("LEGIT ENOUGH");
             go.AddComponent<GameRoot>();

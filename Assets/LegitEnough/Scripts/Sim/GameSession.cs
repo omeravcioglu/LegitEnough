@@ -103,12 +103,15 @@ namespace LegitEnough.Sim
             if (IsDemo) samir.ArrivalMinute = DemoCast.SamirArrivalMinute;
             _storyQueue.Add(samir);
             if (IsDemo) _storyQueue.AddRange(DemoCast.DayTwoBeats());
+            CampaignInit(); // CAMPAIGN hook
+            string welcome = MessageTemplates.WelcomeBody;
+            CampaignWelcome(ref welcome); // CAMPAIGN hook
             Inbox.Schedule(new Message
             {
                 ArrivesAt = new GameTime(1, Balance.MorningMinute - 30),
                 From = MessageTemplates.WelcomeFrom,
                 Subject = MessageTemplates.WelcomeSubject,
-                Body = MessageTemplates.WelcomeBody,
+                Body = welcome,
                 Kind = MessageKind.System,
             });
             StartDay(1);
@@ -123,14 +126,25 @@ namespace LegitEnough.Sim
         public EquipmentDef Station => Equipment[EquipmentSlot.PhotoStation];
         public CountryState Country(string id) => id != null && Countries.TryGetValue(id, out var c) ? c : null;
         public bool IsDemo => Rules.IsDemo;
-        /// <summary>The guided first day of the demo.</summary>
-        public bool TutorialActive => IsDemo && Rules.Tutorial && Day == 1;
+        /// <summary>The guided first day (demo, or a full game started with R.'s notes).</summary>
+        public bool TutorialActive => Rules.Tutorial && Day == 1;
         /// <summary>The demo's last report is showing; there is no tomorrow.</summary>
         public bool DemoOver => IsDemo && Day >= Rules.LastDay && Phase == DayPhase.Closed;
         /// <summary>Visible but locked in this edition ("FULL GAME").</summary>
         public bool IsCountryLocked(string countryId) => Country(countryId)?.FullGameOnly ?? false;
         /// <summary>Above this edition's equipment tier ("FULL GAME").</summary>
         public bool EquipmentLocked(EquipmentDef e) => IsDemo && e != null && e.Tier > Rules.MaxEquipmentTier;
+        /// <summary>Tonight's rent. In the full game it climbs with the reputation tier (not while R.'s book runs).</summary>
+        public int DailyRent
+        {
+            get
+            {
+                if (IsDemo) return Balance.DailyRent;
+                int tierRent = Balance.RentPerRepTier * (int)Standing.Tier;
+                CampaignAdjustRent(ref tierRent); // CAMPAIGN hook
+                return Balance.DailyRent + tierRent;
+            }
+        }
         public CustomerProfile Customer(int id) => Clients.Get(id);
         public Visit GetVisit(int id) => Visits.Find(v => v.Id == id);
         public bool HasFlag(string flag) => _flags.Contains(flag);
@@ -207,6 +221,8 @@ namespace LegitEnough.Sim
                     Beat = beat,
                 });
             }
+            // Day 1 of a guided game teaches the jam: the first page sticks on purpose and clears cleanly.
+            Printer.ForceJamNextPage = TutorialActive;
             if (IsDemo)
             {
                 // The demo is scripted: no dice for news or walk-ins.
@@ -214,8 +230,16 @@ namespace LegitEnough.Sim
             }
             else
             {
+                bool closedToday = false;
+                CampaignMorning(day, ref closedToday); // CAMPAIGN hook
                 RunMorningNews();
-                Director.PlanWalkIns(day, Standing.ExpectedCustomersPerDay, TrafficMultiplier, Rng);
+                if (!closedToday)
+                {
+                    // Licensed: people who already have a passport come for visas too.
+                    float expected = Standing.ExpectedCustomersPerDay + (VisaLicensed ? Balance.VisaExtraCustomersPerDay : 0f);
+                    Director.PlanWalkIns(day, expected, TrafficMultiplier, Rng);
+                    CampaignPlanned(day); // CAMPAIGN hook
+                }
             }
             DeliverMessages();
             Emit(SimEventType.DayStarted, amount: day);
@@ -225,6 +249,13 @@ namespace LegitEnough.Sim
         public void OpenShop()
         {
             if (Phase != DayPhase.Morning) return;
+            string refusal = null;
+            CampaignCanOpen(ref refusal); // CAMPAIGN hook
+            if (refusal != null)
+            {
+                Emit(SimEventType.Toast, text: refusal);
+                return;
+            }
             Phase = Clock.Minute >= Balance.CloseMinute ? DayPhase.AfterHours : DayPhase.Open;
             if (IsDemo && Phase == DayPhase.Open) ShiftDemoArrivals();
             Emit(SimEventType.ShopOpened);
@@ -243,6 +274,11 @@ namespace LegitEnough.Sim
             if (IsDemo && Phase == DayPhase.Open && DemoVisitorStillDue())
             {
                 reason = TutorialActive ? "Not yet. Your first customer is on his way." : "Not yet. Someone's still due today.";
+                return false;
+            }
+            if (TutorialActive && Phase == DayPhase.Open && SamirPending())
+            {
+                reason = "Not yet. Your first customer is on his way.";
                 return false;
             }
             return true;
@@ -316,11 +352,19 @@ namespace LegitEnough.Sim
             foreach (var pile in CounterCash.ToArray()) CollectCash(pile.Id);
 
             var now = Clock.Now;
-            Ledger.Record(now, LedgerKind.Rent, -Balance.DailyRent, "Rent");
+            Ledger.Record(now, LedgerKind.Rent, -DailyRent, "Rent");
             Ledger.Record(now, LedgerKind.Utilities, -Balance.DailyUtilities, "Electricity & water");
 
-            float decay = Balance.HeatDailyDecay + (_jobsAcceptedToday == 0 ? Balance.HeatQuietDayBonusDecay : 0f);
+            float quietBonus = IsDemo ? Balance.DemoHeatQuietDayBonusDecay : Balance.HeatQuietDayBonusDecay;
+            float decay = Balance.HeatDailyDecay + (_jobsAcceptedToday == 0 ? quietBonus : 0f);
             Standing.AddHeat(-decay);
+
+            CampaignNight night = null;
+            CampaignNightHook(ref night); // CAMPAIGN hook
+
+            // R. notices the visa askers the night reputation first reaches 100 (mail next morning, no dice).
+            if (VisasOn && Standing.Reputation >= Balance.VisaLicenseReputation && !_flags.Contains(VisaTeaserFlag))
+                ScheduleVisaTeaser();
 
             int openOrders = 0;
             foreach (var o in Orders.Open()) openOrders++;
@@ -340,6 +384,7 @@ namespace LegitEnough.Sim
                 ReputationEnd = Standing.Reputation,
                 HeatStart = _heatAtStart,
                 HeatEnd = Standing.Heat,
+                Campaign = night,
             };
             var byKind = new Dictionary<string, int>();
             foreach (var e in Ledger.Entries)
@@ -357,6 +402,9 @@ namespace LegitEnough.Sim
         /// <summary>After the report: wake up, it's tomorrow.</summary>
         public void StartNextDay()
         {
+            bool blocked = false;
+            CampaignBlocksNextDay(ref blocked); // CAMPAIGN hook
+            if (blocked) return;
             if (Phase != DayPhase.Closed) return;
             if (IsDemo && Day >= Rules.LastDay) return; // The demo-end screen takes it from here.
             StartDay(Day + 1);
@@ -394,13 +442,13 @@ namespace LegitEnough.Sim
             var order = Orders.Get(po.OrderId);
             if (order != null) order.Outcome = po.Kind;
 
-            float rep = OutcomeModel.ReputationDelta(po.Kind, po.Price);
+            float rep = OutcomeModel.ReputationDelta(po.Kind, po.Price, IsDemo);
             if (rep != 0f)
             {
                 Standing.AddReputation(rep);
                 Emit(SimEventType.ReputationChanged, amount: (int)Math.Round(rep));
             }
-            Standing.AddHeat(OutcomeModel.HeatDelta(po.Kind));
+            Standing.AddHeat(OutcomeModel.HeatDelta(po.Kind, order?.DocType ?? DocType.Passport, IsDemo));
 
             var record = Clients.RecordFor(po.CustomerId, Day);
             record.Status = po.Kind switch
@@ -430,6 +478,7 @@ namespace LegitEnough.Sim
                     });
                 }
             }
+            CampaignOutcome(po); // CAMPAIGN hook
         }
 
         // ------------------------------------------------------------------ purchases & settings

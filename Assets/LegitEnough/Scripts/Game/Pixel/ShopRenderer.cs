@@ -364,6 +364,69 @@ namespace LegitEnough.Game
             b.HLine(5, 7, 4, C("#8a8c88"));
         }
 
+        /// <summary>Booklet: 19x28, or 21x28 with a visa sticker tab at the right edge.</summary>
+        public static void Booklet(PixelBuffer b, Color cover, int orderId, bool visa)
+        {
+            if (!visa)
+            {
+                Booklet(b, cover, orderId);
+                return;
+            }
+            // A passport with our sticker in it: the same booklet, a sticker tab peeking out on the right.
+            var plain = new PixelBuffer(19, 28);
+            Booklet(plain, cover, orderId);
+            b.Resize(21, 28);
+            b.Blit(plain, 0, 0);
+            b.Rect(18, 5, 3, 6, C("#e8d9a0"));
+            b.HLine(18, 20, 5, C("#b23a2e"));
+            b.VLine(20, 6, 10, C("#bfae74"));
+        }
+
+        /// <summary>
+        /// Client sheet with their own passport clipped to it (visa jobs): 30x34. The passport
+        /// peeks out bottom-left under the paper, in the cover colour of the host passport.
+        /// </summary>
+        public static void SheetWithPassport(PixelBuffer b, int orderId, string surname, string label, Color hostCover)
+        {
+            var sheet = new PixelBuffer(27, 31);
+            Sheet(sheet, orderId, surname, label);
+            b.Resize(30, 34);
+            Color32 c = hostCover;
+            // The closed passport first (under the sheet): 9x12, darker spine, a gold dot emblem.
+            int px = 0, py = 21;
+            b.Rect(px + 1, py + 1, 9, 12, C("#1a1410"));
+            b.Rect(px, py, 9, 12, c);
+            b.VLine(px, py, py + 11, Pal.Mul(c, 0.7f));
+            b.Set(px + 5, py + 8, C("#d8b45a"));
+            b.Blit(sheet, 3, 0);
+            // The clip holds both: a second loop over the passport's edge.
+            b.VLine(4, 20, 23, C("#8a8c88"));
+            b.VLine(6, 20, 23, C("#8a8c88"));
+            b.HLine(4, 6, 24, C("#8a8c88"));
+        }
+
+        /// <summary>A printed visa sticker in the tray: 15x11, on its backing paper with a peel corner.</summary>
+        public static void TraySticker(PixelBuffer b, int orderId)
+        {
+            b.Resize(16, 12);
+            b.Rect(1, 1, 15, 11, C("#2a2016"));
+            b.Rect(0, 0, 15, 11, C("#cfc6ae"));
+            b.Box(0, 0, 15, 11, C("#8a826c"));
+            // The sticker itself, inset 1 px with clipped corners.
+            b.Rect(1, 1, 13, 9, C("#f3eedf"));
+            b.Set(1, 1, C("#cfc6ae"));
+            b.Set(13, 1, C("#cfc6ae"));
+            b.Set(1, 9, C("#cfc6ae"));
+            b.HLine(2, 12, 1, C("#b23a2e"));
+            b.Rect(2, 3, 3, 4, C("#b8c4cc"));
+            b.HLine(6, 12, 3, C("#9a927c"));
+            b.Text(PixelFont.Tiny.Fit(orderId.ToString(CultureInfo.InvariantCulture), 7), 6, 5, C("#a8342b"), PixelFont.Tiny);
+            // Peel triangle, bottom right.
+            b.Set(13, 9, C("#fffaf0"));
+            b.Set(12, 9, C("#fffaf0"));
+            b.Set(13, 8, C("#fffaf0"));
+        }
+
         /// <summary>Booklet: 19x28.</summary>
         public static void Booklet(PixelBuffer b, Color cover, int orderId)
         {

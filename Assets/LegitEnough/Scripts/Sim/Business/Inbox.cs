@@ -18,7 +18,7 @@ namespace LegitEnough.Sim
     }
 
     /// <summary>The computer's MESSAGES app. Messages can be scheduled days ahead (delayed consequences).</summary>
-    public sealed class Inbox
+    public sealed partial class Inbox
     {
         readonly List<Message> _delivered = new List<Message>();
         readonly List<Message> _scheduled = new List<Message>();

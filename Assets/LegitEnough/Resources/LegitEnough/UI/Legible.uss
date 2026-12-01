@@ -1,0 +1,33 @@
+/* =====================================================================
+   LEGIT ENOUGH - LARGER TEXT (SETTINGS; on by default on a Steam Deck).
+   One root class, le-root--legible, raises the 12px labels to 24px. At
+   1280x800 the stage draws at 0.667x: 12px became 8px (under Valve's 9px
+   floor), 24px becomes 16px. The PC layout without the class is unchanged.
+   Font sizes are multiples of 12. No USS rotation.
+   Main.uss stays untouched: every rule here is a compound selector.
+   ===================================================================== */
+
+/* ---------------------------------------------------------------- handbook tabs */
+
+/* The state line (OUTDATED / BUY $X / LOCKED / LICENSE) at 24px under the label. Twelve tabs (BASICS,
+   ten countries, VISAS) still fit the 960px column: tighter padding and margins make up for the taller line. */
+.le-root--legible .le-tab__state { font-size: 24px; margin: 0; padding: 0; }
+.le-root--legible .le-tab__label { margin: 0; padding: 0; }
+.le-root--legible .le-tab { padding-top: 3px; padding-bottom: 4px; margin-bottom: 3px; }
+
+/* ---------------------------------------------------------------- the computer */
+
+.le-root--legible .le-os-msg__time { font-size: 24px; }
+.le-root--legible .le-os-tile__cap { font-size: 24px; }
+.le-root--legible .le-os-watch__names { font-size: 24px; }
+
+/* ---------------------------------------------------------------- data pages and visa stickers */
+
+/* The printed page (print menu) and the open booklet have the room for 24px labels. The editor's small
+   preview keeps 12px: its half-width fields would wrap and push the page out (Playable allows it). */
+.le-root--legible .le-datapage--large .le-datapage__label { font-size: 24px; }
+.le-root--legible .le-datapage--book .le-datapage__label { font-size: 24px; }
+.le-root--legible .le-visapage__label { font-size: 24px; }
+.le-root--legible .le-visapage__field { margin-bottom: 2px; }
+.le-root--legible .le-os-preview .le-visapage__code { display: none; }
+.le-root--legible .le-os-preview .le-visapage__head { margin-bottom: 4px; }

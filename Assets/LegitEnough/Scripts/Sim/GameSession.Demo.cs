@@ -56,16 +56,6 @@ namespace LegitEnough.Sim
             }
         }
 
-        /// <summary>Samir hasn't come yet, or is still in the shop.</summary>
-        bool SamirPending()
-        {
-            foreach (var a in Director.Upcoming)
-                if (a.Kind == ArrivalKind.Story && a.Beat?.BeatId == StoryCast.SamirBeatId) return true;
-            foreach (var v in Visits)
-                if (v.Phase != VisitPhase.Gone && v.Customer.Id == StoryCast.SamirId) return true;
-            return false;
-        }
-
         /// <summary>A scripted visitor is still expected today (closing early would skip them).</summary>
         bool DemoVisitorStillDue()
         {
@@ -76,15 +66,17 @@ namespace LegitEnough.Sim
         }
 
         /// <summary>
-        /// The job is possible again (handbook bought, country taken again): anyone at the counter who
-        /// could only be told "no" gets the real offer instead.
+        /// The job is possible again (handbook bought, country taken again, visa license bought): anyone at
+        /// the counter who could only be told "no" gets the real offer instead. Runs in both editions.
+        /// <paramref name="countryId"/> null = any country; <paramref name="type"/> limits it to one document type.
         /// </summary>
-        void ReofferJobs(string countryId, string line)
+        void ReofferJobs(string countryId, string line, DocType? type = null)
         {
             foreach (var v in Visits)
             {
                 if (v.Phase != VisitPhase.Choosing || v.Moving || v.Leaving || v.Order != null || v.Negotiation == null) continue;
-                if (v.Request?.CountryId != countryId) continue;
+                if (countryId != null && v.Request?.CountryId != countryId) continue;
+                if (type.HasValue && v.Request?.DocType != type.Value) continue;
                 if (v.Choices.Count != 1 || v.Choices[0].Id != ChoiceIds.Decline) continue;
                 var visit = v;
                 visit.Choices.Clear();

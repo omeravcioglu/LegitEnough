@@ -38,7 +38,7 @@ namespace LegitEnough.Game
             FullGame(Ui.El("le-col le-demoend__full", cols));
 
             var row = Ui.El("le-row le-row--center le-demoend__buttons", card);
-            Ui.Btn("WISHLIST ON STEAM", Wishlist, "le-btn--primary le-btn--big", row).name = "demoend-wishlist";
+            Ui.Btn(StoreLinks.Button, Wishlist, "le-btn--primary le-btn--big", row).name = "demoend-wishlist";
             Ui.Btn("PLAY AGAIN", PlayAgain, "le-btn--big", row).name = "demoend-again";
             Ui.Btn("QUIT", game.QuitGame, "le-btn--big le-btn--ghost", row).name = "demoend-quit";
             _wishNote = Ui.Text("", "le-demoend__note", card);
@@ -150,8 +150,8 @@ namespace LegitEnough.Game
 
         void Wishlist()
         {
-            StoreLinks.OpenWishlist();
-            _wishNote.text = "The store page opens in your browser. Thank you!";
+            StoreLinks.OpenStore();
+            _wishNote.text = StoreLinks.OpenedNote;
         }
 
         void PlayAgain()

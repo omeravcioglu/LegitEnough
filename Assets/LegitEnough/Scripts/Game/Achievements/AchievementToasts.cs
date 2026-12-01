@@ -161,7 +161,8 @@ namespace LegitEnough.Game
             var row = Ui.El("le-achtoast__row", words);
             row.pickingMode = PickingMode.Ignore;
             Ui.Text(d.Name, "le-achtoast__name", row).pickingMode = PickingMode.Ignore;
-            if (_current.Banked) row.Add(UiArt.Image(DemoArt.FullGameBadge(), 2, "le-achtoast__fullgame"));
+            // LARGER TEXT: the FULL GAME badge at 3x, legible on a Deck.
+            if (_current.Banked) row.Add(UiArt.Image(DemoArt.FullGameBadge(), GameSettings.LargerText ? 3 : 2, "le-achtoast__fullgame"));
         }
 
         /// <summary>

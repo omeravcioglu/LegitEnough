@@ -1,14 +1,39 @@
-# Brings the notarized Mac app (made on a Mac by notarize-mac.sh) back into Builds/LegitEnoughDemoMac,
-# so Tools/Build/steam/upload-demo.ps1 uploads the notarized one. The unsigned build is kept next to it.
-# Usage:  powershell -ExecutionPolicy Bypass -File Tools/Build/mac/import-notarized.ps1 -Zip <LegitEnoughDemoMac-notarized.zip>
+# Brings the notarized Mac app (made on a Mac by notarize-mac.sh) back into the edition's build folder,
+# so the upload uses the notarized one. The unsigned build is kept next to it (<folder>-unsigned).
+#   -Edition full -> Builds/LegitEnoughMac      (Legit Enough, app 5394180; zip LegitEnoughMac-notarized.zip)
+#   -Edition demo -> Builds/LegitEnoughDemoMac  (Legit Enough Demo, app 5493490; zip LegitEnoughDemoMac-notarized.zip)
+# Without -Edition, the zip's name decides (one of the two above). Both editions' apps are called "Legit Enough.app",
+# so the app is also checked against the folder's edition.json marker with verify-edition.ps1 (the edition its game
+# assembly was built as, version, build number, bundle id); a mismatch is refused.
+# Usage:  powershell -ExecutionPolicy Bypass -File Tools/Build/mac/import-notarized.ps1 [-Edition full|demo] -Zip <...-notarized.zip>
 param(
     [Parameter(Mandatory = $true)][string]$Zip,
+    [ValidateSet("", "full", "demo")][string]$Edition = "",
     [string]$Dest = ""
 )
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..\..\..")
-if ($Dest -eq "") { $Dest = Join-Path $root "Builds\LegitEnoughDemoMac" }
+$verify = Join-Path $PSScriptRoot "..\verify-edition.ps1"
 if (-not (Test-Path $Zip)) { Write-Host "No such file: $Zip" -ForegroundColor Red; exit 2 }
+if ($Edition -eq "") {
+    switch -regex (Split-Path $Zip -Leaf) {
+        "^LegitEnoughMac-notarized" { $Edition = "full"; break }
+        "^LegitEnoughDemoMac-notarized" { $Edition = "demo"; break }
+        default { Write-Host "Say which edition this is: -Edition full or -Edition demo." -ForegroundColor Red; exit 2 }
+    }
+}
+$folder = if ($Edition -eq "full") { "LegitEnoughMac" } else { "LegitEnoughDemoMac" }
+if ($Dest -eq "") { $Dest = Join-Path $root ("Builds\" + $folder) }
+$marker = Join-Path $Dest "edition.json"
+if (-not (Test-Path $marker)) {
+    Write-Host "No edition.json in $Dest, so there's nothing to check the notarized app against." -ForegroundColor Red
+    Write-Host ("Build the {0} Mac app first ({1}), notarize that one, then import it." -f $Edition,
+        $(if ($Edition -eq "full") { "Tools/Build/build-full-mac.ps1" } else { "Tools/Build/build-demo-mac.ps1" })) -ForegroundColor Red
+    exit 4
+}
+$markerEdition = ([IO.File]::ReadAllText($marker) | ConvertFrom-Json).edition
+if ($markerEdition -ne $Edition) { Write-Host "$marker says $Dest holds the $markerEdition edition, not $Edition." -ForegroundColor Red; exit 4 }
+Write-Host "Importing the $Edition edition into $Dest"
 
 $tmp = Join-Path $env:TEMP ("le-notarized-" + [guid]::NewGuid().ToString("N"))
 Expand-Archive -Path $Zip -DestinationPath $tmp
@@ -38,19 +63,35 @@ try {
         exit 4
     }
 
+    # Is this the edition (and the very build) the folder's marker describes? Checked with the marker beside the
+    # unpacked app, before anything in $Dest moves.
+    Copy-Item $marker (Join-Path $tmp "edition.json")
+    & $verify -Path $tmp -Expect $Edition
+    if ($LASTEXITCODE -ne 0) { Write-Host "Not imported: the notarized app doesn't match $marker (see above)." -ForegroundColor Red; exit 4 }
+    Remove-Item (Join-Path $tmp "edition.json")
+
     $current = Join-Path $Dest "Legit Enough.app"
     if (Test-Path $current) {
         $backup = $Dest + "-unsigned"
         if (Test-Path $backup) { Remove-Item $backup -Recurse -Force }
         New-Item -ItemType Directory -Force -Path $backup | Out-Null
         Move-Item $current $backup
+        Copy-Item $marker $backup
         Write-Host "Kept the unsigned build in $backup"
     }
     New-Item -ItemType Directory -Force -Path $Dest | Out-Null
     Move-Item $app $Dest
-    Write-Host "Imported the notarized Legit Enough.app ($appVersion) into $Dest" -ForegroundColor Green
-    Write-Host "Next: upload both platforms with Tools/Build/steam/upload-demo.ps1, set the build live on 'default',"
-    Write-Host "then tick 'App Bundles Are Notarized' (Steamworks > Application > General > Supported Operating Systems) and publish."
+    & $verify -Path $Dest -Expect $Edition | Out-Null
+    Write-Host "Imported the notarized Legit Enough.app ($Edition, $appVersion) into $Dest" -ForegroundColor Green
+    if ($Edition -eq "full") {
+        Write-Host "Next: upload Builds/LegitEnough + Builds/LegitEnoughMac to app 5394180 with the full-game upload script in"
+        Write-Host "Tools/Build/steam (it checks edition.json), to a password-protected beta branch first. After the first notarized"
+        Write-Host "upload, tick 'App Bundles Are Notarized' and macOS (Steamworks > Application > General > Supported Operating Systems)."
+    }
+    else {
+        Write-Host "Next: upload both platforms with Tools/Build/steam/upload-demo.ps1, set the build live on 'default',"
+        Write-Host "then tick 'App Bundles Are Notarized' (Steamworks > Application > General > Supported Operating Systems) and publish."
+    }
 }
 finally {
     if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }

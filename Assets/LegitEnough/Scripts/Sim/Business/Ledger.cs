@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace LegitEnough.Sim
 {
-    public enum LedgerKind { Payment, Rent, Utilities, Supplies, Equipment, Handbook, Refund, Other }
+    public enum LedgerKind { Payment, Rent, Utilities, Supplies, Equipment, Handbook, Refund, Other, Book, Fine, Seized }
 
     public readonly struct LedgerEntry
     {
@@ -23,7 +23,7 @@ namespace LegitEnough.Sim
     }
 
     /// <summary>Cash on hand and every movement of money (design doc §33).</summary>
-    public sealed class Ledger
+    public sealed partial class Ledger
     {
         readonly List<LedgerEntry> _entries = new List<LedgerEntry>();
 
